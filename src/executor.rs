@@ -1,7 +1,7 @@
 use crate::config::RvcConfig;
 use crate::dag::Dag;
 use crate::error::{Result, RvcError};
-use crate::hash::{hash_file, HashAlgorithm};
+use crate::hash::{collect_directory_entries, hash_path, HashAlgorithm};
 use crate::lock::RvcLock;
 use crate::step::{Step, StepStatus};
 use colored::Colorize;
@@ -245,37 +245,125 @@ fn print_command(
     }
 }
 
-fn cache_file(file_path: &Path, base_dir: &Path, algorithm: HashAlgorithm) -> Result<()> {
-    if !file_path.exists() {
+fn cache_path(target: &Path, base_dir: &Path, algorithm: HashAlgorithm) -> Result<()> {
+    if !target.exists() {
         return Ok(());
     }
 
+    if target.is_dir() {
+        cache_directory(target, base_dir, algorithm)
+    } else {
+        cache_single_file(target, base_dir, algorithm)
+    }
+}
+
+fn cache_single_file(file_path: &Path, base_dir: &Path, algorithm: HashAlgorithm) -> Result<()> {
     let cache_root = base_dir.join(".rvc").join("cache");
-    let hash = hash_file(file_path, algorithm)?;
+    let hash = hash_path(file_path, algorithm)?;
     let (prefix, _) = hash.split_at(2.min(hash.len()));
     let cache_dir = cache_root.join(prefix);
-    let cache_path = cache_dir.join(&hash);
+    let cached = cache_dir.join(&hash);
 
     std::fs::create_dir_all(&cache_dir).map_err(|e| RvcError::FileWrite {
         path: cache_dir.display().to_string(),
         source: e,
     })?;
 
-    if !cache_path.exists() {
-        std::fs::copy(file_path, &cache_path).map_err(|e| RvcError::FileWrite {
-            path: cache_path.display().to_string(),
+    if !cached.exists() {
+        std::fs::copy(file_path, &cached).map_err(|e| RvcError::FileWrite {
+            path: cached.display().to_string(),
             source: e,
         })?;
     }
 
-    if file_path.exists() {
-        std::fs::remove_file(file_path).map_err(|e| RvcError::FileWrite {
-            path: file_path.display().to_string(),
+    std::fs::remove_file(file_path).map_err(|e| RvcError::FileWrite {
+        path: file_path.display().to_string(),
+        source: e,
+    })?;
+
+    create_cache_link(&cached, file_path)
+}
+
+fn cache_directory(dir_path: &Path, base_dir: &Path, algorithm: HashAlgorithm) -> Result<()> {
+    let cache_root = base_dir.join(".rvc").join("cache");
+    let entries = collect_directory_entries(dir_path, algorithm)?;
+    let dir_hash = hash_path(dir_path, algorithm)?;
+
+    // Cache each individual file
+    for entry in &entries {
+        let file_path = dir_path.join(&entry.relative_path);
+        let (prefix, _) = entry.hash.split_at(2.min(entry.hash.len()));
+        let cache_dir = cache_root.join(prefix);
+        let cached = cache_dir.join(&entry.hash);
+
+        std::fs::create_dir_all(&cache_dir).map_err(|e| RvcError::FileWrite {
+            path: cache_dir.display().to_string(),
             source: e,
         })?;
+
+        if !cached.exists() {
+            std::fs::copy(&file_path, &cached).map_err(|e| RvcError::FileWrite {
+                path: cached.display().to_string(),
+                source: e,
+            })?;
+        }
     }
 
-    create_cache_link(&cache_path, file_path)?;
+    // Write manifest keyed by the directory's combined hash
+    let manifest_dir = cache_root.join("manifests");
+    std::fs::create_dir_all(&manifest_dir).map_err(|e| RvcError::FileWrite {
+        path: manifest_dir.display().to_string(),
+        source: e,
+    })?;
+
+    let manifest_path = manifest_dir.join(&dir_hash);
+    let manifest_content = entries
+        .iter()
+        .map(|e| format!("{}\t{}", e.relative_path, e.hash))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    std::fs::write(&manifest_path, &manifest_content).map_err(|e| RvcError::FileWrite {
+        path: manifest_path.display().to_string(),
+        source: e,
+    })?;
+
+    // Remove original directory and recreate with links
+    std::fs::remove_dir_all(dir_path).map_err(|e| RvcError::FileWrite {
+        path: dir_path.display().to_string(),
+        source: e,
+    })?;
+
+    restore_directory(&dir_path, &manifest_content, &cache_root)
+}
+
+fn restore_directory(
+    dir: &Path,
+    manifest_content: &str,
+    cache_root: &Path,
+) -> Result<()> {
+    for line in manifest_content.lines() {
+        let mut parts = line.splitn(2, '\t');
+        let rel_path = parts.next().unwrap_or("");
+        let hash = parts.next().unwrap_or("");
+
+        if rel_path.is_empty() || hash.is_empty() {
+            continue;
+        }
+
+        let file_path = dir.join(rel_path);
+        if let Some(parent) = file_path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| RvcError::FileWrite {
+                path: parent.display().to_string(),
+                source: e,
+            })?;
+        }
+
+        let (prefix, _) = hash.split_at(2.min(hash.len()));
+        let cached = cache_root.join(prefix).join(hash);
+
+        create_cache_link(&cached, &file_path)?;
+    }
 
     Ok(())
 }
@@ -287,7 +375,7 @@ fn cache_step_outputs(
     algorithm: HashAlgorithm,
 ) -> Result<()> {
     for (_, path) in &step.config.outputs {
-        cache_file(&wdir.join(path), base_dir, algorithm)?;
+        cache_path(&wdir.join(path), base_dir, algorithm)?;
     }
     Ok(())
 }
@@ -301,7 +389,7 @@ fn cache_step_source_inputs(
 ) -> Result<()> {
     for (_, path) in &step.config.inputs {
         if dag.is_source_path(path) {
-            cache_file(&wdir.join(path), base_dir, algorithm)?;
+            cache_path(&wdir.join(path), base_dir, algorithm)?;
         }
     }
     Ok(())

@@ -10,6 +10,7 @@ vars:
       PREPARED: ${data_dir}/prepared.txt
       WORD_COUNT: ${data_dir}/word_count.txt
       RANDOM_NUMBERS: ${data_dir}/random.txt
+      SPLIT: ${data_dir}/split
     reports:
       REPORT: ${reports_dir}/report.txt
 
@@ -45,13 +46,38 @@ steps:
       MIN_NUM: ${params.MIN_NUM}
       MAX_NUM: ${params.MAX_NUM}
 
+  split:
+    cmd: |
+      #!/bin/bash
+      # Split each line of the random numbers file into a separate file
+      # inside the output directory, named by the word.
+
+      mkdir -p "$SPLIT_DIR"
+
+      while IFS=': ' read -r word number; do
+          [ -z "$word" ] && continue
+          echo "$number" > "$SPLIT_DIR/$(echo "$word" | tr '[:upper:]' '[:lower:]').txt"
+      done < "$RANDOM_NUMBERS"
+
+    deps:
+      - split_to_dir.sh
+    inputs:
+      RANDOM_NUMBERS: ${paths.data.RANDOM_NUMBERS}
+    outputs:
+      SPLIT_DIR: ${paths.data.SPLIT}
+
   report:
     cmd: |
       {
-        echo "Words:"
-        cat $WORD_COUNT
+        echo "Words: $(cat $WORD_COUNT)"
+        echo "Files in split dir: $(ls $SPLIT_DIR | wc -l)"
+        echo "Sample values:"
+        for f in $(ls $SPLIT_DIR/*.txt | head -5); do
+          echo "  $(basename $f .txt): $(cat $f)"
+        done
       } > $REPORT
     inputs:
       WORD_COUNT: ${paths.data.WORD_COUNT}
+      SPLIT_DIR: ${paths.data.SPLIT}
     outputs:
       REPORT: ${paths.reports.REPORT}

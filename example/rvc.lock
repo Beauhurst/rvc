@@ -25,22 +25,6 @@ steps:
         path: data/word_count.txt
         hash: 569033ae627a78a342db5673023eb8d1d82ddb766990954704168a91f5a6b2ad7bf2d83a15fd8e3abb4c3f5f768b766f0c1abae25d1faa25a4867d72413a7776
         size: 9
-  report:
-    cmd: |
-      {
-        echo "Words:"
-        cat $WORD_COUNT
-      } > $REPORT
-    inputs:
-      WORD_COUNT:
-        path: data/word_count.txt
-        hash: 569033ae627a78a342db5673023eb8d1d82ddb766990954704168a91f5a6b2ad7bf2d83a15fd8e3abb4c3f5f768b766f0c1abae25d1faa25a4867d72413a7776
-        size: 9
-    outputs:
-      REPORT:
-        path: out/report.txt
-        hash: bf18cc887ccd811929b70cf7e3286ad9dd868860cfe09aada32a777d59e5603a766b59f60f0f5ba209c270770a77335d644e865d0614eb75916a9bc323bf7710
-        size: 16
   generate_random_numbers:
     cmd: python3 generate_random_numbers.py
     inputs:
@@ -65,3 +49,49 @@ steps:
     params:
       MIN_NUM: '-100'
       MAX_NUM: '100'
+  split:
+    cmd: |
+      #!/bin/bash
+      # Split each line of the random numbers file into a separate file
+      # inside the output directory, named by the word.
+
+      mkdir -p "$SPLIT_DIR"
+
+      while IFS=': ' read -r word number; do
+          [ -z "$word" ] && continue
+          echo "$number" > "$SPLIT_DIR/$(echo "$word" | tr '[:upper:]' '[:lower:]').txt"
+      done < "$RANDOM_NUMBERS"
+    inputs:
+      RANDOM_NUMBERS:
+        path: data/random.txt
+        hash: 038631abb4a5d8fd01a57f12b08ab4082e05c4f53d1281422946cdc41a544d26cdc37be80041ea121e1f60c480015dfee67c4bd2a47bc3c8c04c5c7a708e5ea2
+        size: 337
+    outputs:
+      SPLIT_DIR:
+        path: data/split
+        hash: 00ae8a2bbbe96cc2365fb1c83376747a4e30e8d80fb68361fd00751c0e47e027fc0ccf9743a4ed0ec21f7674add9f36cc31c54fd8f84e91f833c48a30bb8880f
+        size: 107
+  report:
+    cmd: |
+      {
+        echo "Words: $(cat $WORD_COUNT)"
+        echo "Files in split dir: $(ls $SPLIT_DIR | wc -l)"
+        echo "Sample values:"
+        for f in $(ls $SPLIT_DIR/*.txt | head -5); do
+          echo "  $(basename $f .txt): $(cat $f)"
+        done
+      } > $REPORT
+    inputs:
+      WORD_COUNT:
+        path: data/word_count.txt
+        hash: 569033ae627a78a342db5673023eb8d1d82ddb766990954704168a91f5a6b2ad7bf2d83a15fd8e3abb4c3f5f768b766f0c1abae25d1faa25a4867d72413a7776
+        size: 9
+      SPLIT_DIR:
+        path: data/split
+        hash: 00ae8a2bbbe96cc2365fb1c83376747a4e30e8d80fb68361fd00751c0e47e027fc0ccf9743a4ed0ec21f7674add9f36cc31c54fd8f84e91f833c48a30bb8880f
+        size: 107
+    outputs:
+      REPORT:
+        path: out/report.txt
+        hash: 45593fb1a2f005ffc5e30893d42529976811e7b4a00b10c1b7d860149c6829432357b5c56c2774efe855d1c13df0d0f63ca278abcbdbd97147ad09d2d0d7ca04
+        size: 122

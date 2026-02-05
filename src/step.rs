@@ -1,6 +1,6 @@
 use crate::config::{RvcConfig, StepConfig};
 use crate::error::Result;
-use crate::hash::{get_file_size, hash_file, HashAlgorithm};
+use crate::hash::{get_path_size, hash_path, HashAlgorithm};
 use crate::lock::{FileLock, RvcLock, StepLock};
 use indexmap::IndexMap;
 use std::path::Path;
@@ -186,7 +186,7 @@ impl Step {
 
         for (name, path) in &self.config.inputs {
             let file_path = wdir.join(path);
-            let current_hash = hash_file(&file_path, algorithm)?;
+            let current_hash = hash_path(&file_path, algorithm)?;
 
             let locked_hash = step_lock.inputs.get(name).map(|f| f.hash.as_str());
 
@@ -208,7 +208,7 @@ impl Step {
 
         for path in &self.config.deps {
             let file_path = wdir.join(path);
-            let current_hash = hash_file(&file_path, algorithm)?;
+            let current_hash = hash_path(&file_path, algorithm)?;
 
             let locked_hash = step_lock.deps.get(path).map(|f| f.hash.as_str());
 
@@ -252,7 +252,7 @@ impl Step {
 
         for (name, path) in &self.config.outputs {
             let file_path = wdir.join(path);
-            let current_hash = hash_file(&file_path, algorithm)?;
+            let current_hash = hash_path(&file_path, algorithm)?;
 
             let locked_hash = step_lock.outputs.get(name).map(|f| f.hash.as_str());
 
@@ -272,8 +272,8 @@ impl Step {
         for (name, path) in &self.config.inputs {
             let file_path = wdir.join(path);
             if file_path.exists() {
-                let hash = hash_file(&file_path, algorithm)?;
-                let size = get_file_size(&file_path).ok();
+                let hash = hash_path(&file_path, algorithm)?;
+                let size = get_path_size(&file_path).ok();
                 inputs.insert(name.clone(), FileLock::new(path.clone(), hash, size));
             }
         }
@@ -281,8 +281,8 @@ impl Step {
         for path in &self.config.deps {
             let file_path = wdir.join(path);
             if file_path.exists() {
-                let hash = hash_file(&file_path, algorithm)?;
-                let size = get_file_size(&file_path).ok();
+                let hash = hash_path(&file_path, algorithm)?;
+                let size = get_path_size(&file_path).ok();
                 deps.insert(path.clone(), FileLock::new(path.clone(), hash, size));
             }
         }
@@ -290,8 +290,8 @@ impl Step {
         for (name, path) in &self.config.outputs {
             let file_path = wdir.join(path);
             if file_path.exists() {
-                let hash = hash_file(&file_path, algorithm)?;
-                let size = get_file_size(&file_path).ok();
+                let hash = hash_path(&file_path, algorithm)?;
+                let size = get_path_size(&file_path).ok();
                 outputs.insert(name.clone(), FileLock::new(path.clone(), hash, size));
             }
         }

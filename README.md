@@ -9,13 +9,13 @@ This is not production software. It's a playground for trying things out.
 A few things I wanted to explore:
 
 - **Explicit separation of inputs and dependencies.** Inputs are data files — named, cached, and exposed as environment variables. Dependencies are code and config files — hashed for change detection, but not cached or named. DVC treats both the same; I think the distinction matters.
-- **Everything is one YAML file.** No `.dvc` files scattered around. One `rvc.yaml` defines the whole pipeline.
+- **Everything is one YAML file.** No `.dvc` files scattered around. One `rvc.yaml` defines the whole pipeline, parameters and settings.
 - **Named inputs/outputs as environment variables.** Instead of positional references, inputs and outputs get names that become env vars automatically. Your scripts just read `$INPUT_FILE` or `os.environ['MODEL']`.
-- **Built in Rust.** Mostly because I wanted to.
+- **Built in Rust.** Mostly because I wanted to try it.
 
 ## Install
 
-```bash
+```sh
 git clone <repository-url>
 cd rvc
 cargo build --release
@@ -40,7 +40,7 @@ steps:
       PROCESSED: data/processed.csv
 ```
 
-```bash
+```sh
 rvc status   # see what needs to run
 rvc run      # run it
 rvc status   # should be up to date
@@ -52,7 +52,7 @@ rvc status   # should be up to date
 
 Shows which steps need to run and why.
 
-```
+```sh
 prepare   ✓ up to date
 train     ⚡ inputs changed (DATA)
 evaluate  ● new step
@@ -63,7 +63,7 @@ export    ❄ frozen
 
 Runs steps that need updating. Independent steps run in parallel.
 
-```bash
+```sh
 rvc run              # run the pipeline
 rvc run -n           # dry run
 rvc run -v           # verbose (shows commands, env vars, working dirs)
@@ -75,7 +75,7 @@ rvc run -s           # sequential (no parallelism)
 
 Outputs the pipeline graph in Mermaid format.
 
-```bash
+```sh
 rvc dag                          # print to stdout
 rvc dag --direction left-right   # change layout
 rvc dag -o pipeline.md           # write to file
@@ -85,7 +85,7 @@ Works in GitHub/GitLab Markdown, VS Code with a Mermaid extension, or [mermaid.l
 
 ### Global options
 
-```bash
+```sh
 rvc -d path/to/rvc.yaml ...   # use a different config file
 rvc -n ...                     # dry run
 rvc -v ...                     # verbose
@@ -97,27 +97,27 @@ rvc -v ...                     # verbose
 
 This is the core distinction RVC makes:
 
-| | `inputs` | `deps` |
-|---|---|---|
-| What | Data files | Code, configs, scripts |
-| YAML format | `NAME: path` (map) | `- path` (list) |
-| Hashed | ✓ | ✓ |
-| Cached in `.rvc/cache` | ✓ | ✗ |
-| Exposed as env var | ✓ (by name) | ✗ |
+|                        | `inputs`           | `deps`                 |
+| ---------------------- | ------------------ | ---------------------- |
+| What                   | Data files         | Code, configs, scripts |
+| YAML format            | `NAME: path` (map) | `- path` (list)        |
+| Hashed                 | ✓                  | ✓                      |
+| Cached in `.rvc/cache` | ✓                  | ✗                      |
+| Exposed as env var     | ✓ (by name)        | ✗                      |
 
 ```yaml
 steps:
   train:
     cmd: python train.py
     inputs:
-      TRAINING_DATA: data/train.csv    # data file — cached, $TRAINING_DATA env var
-      CONFIG: config/params.yaml       # config as data — cached, $CONFIG env var
+      TRAINING_DATA: data/train.csv # data file — cached, $TRAINING_DATA env var
+      CONFIG: config/params.yaml # config as data — cached, $CONFIG env var
     deps:
-      - train.py                       # script — hashed but not cached
+      - train.py # script — hashed but not cached
     outputs:
-      MODEL: models/model.pkl          # output — cached, $MODEL env var
+      MODEL: models/model.pkl # output — cached, $MODEL env var
     params:
-      EPOCHS: "100"                    # tracked value, $EPOCHS env var
+      EPOCHS: '100' # tracked value, $EPOCHS env var
 ```
 
 When this step runs, environment variables are set for inputs, outputs, and params:
@@ -133,7 +133,7 @@ epochs = os.environ['EPOCHS']        # "100"
 
 ```yaml
 settings:
-  algorithm: sha256  # md5 (default), sha256, or blake2b
+  algorithm: sha256 # md5 (default), sha256, or blake2b
 ```
 
 ### Variables
@@ -160,16 +160,16 @@ Variables are substituted in `cmd`, `wdir`, input paths, dep paths, output paths
 
 ### Step options
 
-| Property | Required | Description |
-|---|---|---|
-| `cmd` | Yes | Shell command to run |
-| `inputs` | No | Named data files (env vars, hashed, cached) |
-| `deps` | No | Dependency file paths (hashed only) |
-| `outputs` | No | Named output files (env vars, hashed, cached) |
-| `params` | No | Named parameters (env vars, tracked by value) |
-| `wdir` | No | Working directory |
-| `frozen` | No | Skip this step |
-| `always_changed` | No | Always re-run this step |
+| Property         | Required | Description                                   |
+| ---------------- | -------- | --------------------------------------------- |
+| `cmd`            | Yes      | Shell command to run                          |
+| `inputs`         | No       | Named data files (env vars, hashed, cached)   |
+| `deps`           | No       | Dependency file paths (hashed only)           |
+| `outputs`        | No       | Named output files (env vars, hashed, cached) |
+| `params`         | No       | Named parameters (env vars, tracked by value) |
+| `wdir`           | No       | Working directory                             |
+| `frozen`         | No       | Skip this step                                |
+| `always_changed` | No       | Always re-run this step                       |
 
 ### Working directory
 
@@ -186,32 +186,32 @@ steps:
 steps:
   expensive:
     cmd: python heavy.py
-    frozen: true          # skipped during rvc run
+    frozen: true # skipped during rvc run
 
   fetch:
     cmd: curl -o $OUTPUT https://api.example.com/data
-    always_changed: true  # always runs
+    always_changed: true # always runs
     outputs:
       OUTPUT: data/latest.json
 ```
 
 ## Status indicators
 
-| Symbol | Status | Meaning |
-|---|---|---|
-| ✓ | up to date | Nothing to do |
-| ● | new step | Never been run |
-| ⚡ | inputs changed | Input data files changed |
-| ⚡ | deps changed | Dependency files changed |
-| ⚡ | params changed | Parameter values changed |
-| ⚡ | upstream changed | An upstream step needs to run |
-| ⚡ | cmd changed | Command was modified |
-| ⚡ | outputs changed | Outputs modified externally |
-| ✗ | inputs missing | Required input files don't exist |
-| ✗ | deps missing | Required dependency files don't exist |
-| ✗ | outputs missing | Expected outputs don't exist |
-| ❄ | frozen | Step is frozen |
-| ↻ | always run | Step always executes |
+| Symbol | Status           | Meaning                               |
+| ------ | ---------------- | ------------------------------------- |
+| ✓      | up to date       | Nothing to do                         |
+| ●      | new step         | Never been run                        |
+| ⚡     | inputs changed   | Input data files changed              |
+| ⚡     | deps changed     | Dependency files changed              |
+| ⚡     | params changed   | Parameter values changed              |
+| ⚡     | upstream changed | An upstream step needs to run         |
+| ⚡     | cmd changed      | Command was modified                  |
+| ⚡     | outputs changed  | Outputs modified externally           |
+| ✗      | inputs missing   | Required input files don't exist      |
+| ✗      | deps missing     | Required dependency files don't exist |
+| ✗      | outputs missing  | Expected outputs don't exist          |
+| ❄      | frozen           | Step is frozen                        |
+| ↻      | always run       | Step always executes                  |
 
 ## Cache
 
@@ -253,7 +253,7 @@ steps:
     outputs:
       REPORT: out/report.txt
     params:
-      THRESHOLD: "0.5"
+      THRESHOLD: '0.5'
 ```
 
 ## Inspired by
