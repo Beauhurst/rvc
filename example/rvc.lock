@@ -1,0 +1,67 @@
+version: ''
+algorithm: blake2b
+steps:
+  prepare:
+    cmd: cat $RAW | tr 'a-z' 'A-Z' > $PREPARED
+    inputs:
+      RAW:
+        path: data/raw.txt
+        hash: 4e36133e08bf70c08a820cd0018867c3ed57c1867564efc16b7f602d5831543c225864f348b2713cbaf40951a99c76fc2faee0257afce4e234eee70cff389b0f
+        size: 190
+    outputs:
+      PREPARED:
+        path: data/prepared.txt
+        hash: ce67588b3f89adf88ab6f4a6802cee5af7f1fc77f33510a39404ee6e7140044f293e33149294c1d24aa65c14f0352cf99e5f29b44491a8775429b5526009b2bc
+        size: 190
+  process:
+    cmd: wc -w < $PREPARED > $WORD_COUNT
+    inputs:
+      PREPARED:
+        path: data/prepared.txt
+        hash: ce67588b3f89adf88ab6f4a6802cee5af7f1fc77f33510a39404ee6e7140044f293e33149294c1d24aa65c14f0352cf99e5f29b44491a8775429b5526009b2bc
+        size: 190
+    outputs:
+      WORD_COUNT:
+        path: data/word_count.txt
+        hash: 569033ae627a78a342db5673023eb8d1d82ddb766990954704168a91f5a6b2ad7bf2d83a15fd8e3abb4c3f5f768b766f0c1abae25d1faa25a4867d72413a7776
+        size: 9
+  report:
+    cmd: |
+      {
+        echo "Words:"
+        cat $WORD_COUNT
+      } > $REPORT
+    inputs:
+      WORD_COUNT:
+        path: data/word_count.txt
+        hash: 569033ae627a78a342db5673023eb8d1d82ddb766990954704168a91f5a6b2ad7bf2d83a15fd8e3abb4c3f5f768b766f0c1abae25d1faa25a4867d72413a7776
+        size: 9
+    outputs:
+      REPORT:
+        path: out/report.txt
+        hash: bf18cc887ccd811929b70cf7e3286ad9dd868860cfe09aada32a777d59e5603a766b59f60f0f5ba209c270770a77335d644e865d0614eb75916a9bc323bf7710
+        size: 16
+  generate_random_numbers:
+    cmd: python3 generate_random_numbers.py
+    inputs:
+      PREPARED:
+        path: data/prepared.txt
+        hash: ce67588b3f89adf88ab6f4a6802cee5af7f1fc77f33510a39404ee6e7140044f293e33149294c1d24aa65c14f0352cf99e5f29b44491a8775429b5526009b2bc
+        size: 190
+      SEED:
+        path: data/word_count.txt
+        hash: 569033ae627a78a342db5673023eb8d1d82ddb766990954704168a91f5a6b2ad7bf2d83a15fd8e3abb4c3f5f768b766f0c1abae25d1faa25a4867d72413a7776
+        size: 9
+    deps:
+      generate_random_numbers.py:
+        path: generate_random_numbers.py
+        hash: 932a455408b68460647058ff82b936b02fe8ecf9287999f182e35925d5a31b3f2fd0e72e268ba7da80a929bf8b69a31a9141dd42f51e518147e581ad5112fe4d
+        size: 822
+    outputs:
+      RANDOM_NUMBERS:
+        path: data/random.txt
+        hash: 038631abb4a5d8fd01a57f12b08ab4082e05c4f53d1281422946cdc41a544d26cdc37be80041ea121e1f60c480015dfee67c4bd2a47bc3c8c04c5c7a708e5ea2
+        size: 337
+    params:
+      MIN_NUM: '-100'
+      MAX_NUM: '100'

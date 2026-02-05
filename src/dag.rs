@@ -1,0 +1,438 @@
+use crate::config::RvcConfig;
+use crate::error::{Result, RvcError};
+use crate::mermaid::{Direction, Edge, FlowchartBuilder, Node, NodeShape};
+use crate::step::Step;
+use std::collections::{HashMap, HashSet, VecDeque};
+
+#[derive(Debug)]
+pub struct Dag {
+    steps: Vec<Step>,
+    adjacency: HashMap<String, HashSet<String>>,
+    reverse_adjacency: HashMap<String, HashSet<String>>,
+    /// All output paths produced by any step
+    all_output_paths: HashSet<String>,
+}
+
+impl Dag {
+    pub fn build(config: &RvcConfig) -> Result<Self> {
+        let steps: Vec<Step> = config
+            .steps
+            .iter()
+            .map(|(name, step_config)| Step::new(name.clone(), step_config.clone()))
+            .collect();
+
+        let step_names: HashSet<&str> = steps.iter().map(|s| s.name.as_str()).collect();
+
+        // Map output paths to their producing step
+        let mut output_to_step: HashMap<&str, &str> = HashMap::new();
+        for step in &steps {
+            for (_, path) in &step.config.outputs {
+                output_to_step.insert(path.as_str(), step.name.as_str());
+            }
+        }
+
+        let mut adjacency: HashMap<String, HashSet<String>> = HashMap::new();
+        let mut reverse_adjacency: HashMap<String, HashSet<String>> = HashMap::new();
+
+        for step_name in &step_names {
+            adjacency.insert((*step_name).to_string(), HashSet::new());
+            reverse_adjacency.insert((*step_name).to_string(), HashSet::new());
+        }
+
+        // Build edges: if a step's input or dep matches another step's output, create dependency
+        for step in &steps {
+            // Check named inputs
+            for (_, input_path) in &step.config.inputs {
+                if let Some(&producer) = output_to_step.get(input_path.as_str()) {
+                    if producer != step.name {
+                        adjacency
+                            .get_mut(producer)
+                            .unwrap()
+                            .insert(step.name.clone());
+
+                        reverse_adjacency
+                            .get_mut(&step.name)
+                            .unwrap()
+                            .insert(producer.to_string());
+                    }
+                }
+            }
+
+            // Check unnamed deps
+            for dep_path in &step.config.deps {
+                if let Some(&producer) = output_to_step.get(dep_path.as_str()) {
+                    if producer != step.name {
+                        adjacency
+                            .get_mut(producer)
+                            .unwrap()
+                            .insert(step.name.clone());
+
+                        reverse_adjacency
+                            .get_mut(&step.name)
+                            .unwrap()
+                            .insert(producer.to_string());
+                    }
+                }
+            }
+        }
+
+        let all_output_paths: HashSet<String> = output_to_step.keys().map(|s| s.to_string()).collect();
+
+        let dag = Self {
+            steps,
+            adjacency,
+            reverse_adjacency,
+            all_output_paths,
+        };
+
+        if dag.has_cycle() {
+            return Err(RvcError::CircularDependency);
+        }
+
+        Ok(dag)
+    }
+
+    fn has_cycle(&self) -> bool {
+        let mut in_degree: HashMap<&str, usize> = HashMap::new();
+
+        for step in &self.steps {
+            in_degree.insert(&step.name, 0);
+        }
+
+        for step in &self.steps {
+            if let Some(deps) = self.reverse_adjacency.get(&step.name) {
+                *in_degree.get_mut(step.name.as_str()).unwrap() = deps.len();
+            }
+        }
+
+        let mut queue: VecDeque<&str> = in_degree
+            .iter()
+            .filter(|(_, &deg)| deg == 0)
+            .map(|(&name, _)| name)
+            .collect();
+
+        let mut visited = 0;
+
+        while let Some(node) = queue.pop_front() {
+            visited += 1;
+
+            if let Some(neighbors) = self.adjacency.get(node) {
+                for neighbor in neighbors {
+                    let deg = in_degree.get_mut(neighbor.as_str()).unwrap();
+                    *deg -= 1;
+                    if *deg == 0 {
+                        queue.push_back(neighbor);
+                    }
+                }
+            }
+        }
+
+        visited != self.steps.len()
+    }
+
+    pub fn topological_sort(&self) -> Vec<&Step> {
+        let mut in_degree: HashMap<&str, usize> = HashMap::new();
+
+        for step in &self.steps {
+            in_degree.insert(&step.name, 0);
+        }
+
+        for step in &self.steps {
+            if let Some(deps) = self.reverse_adjacency.get(&step.name) {
+                *in_degree.get_mut(step.name.as_str()).unwrap() = deps.len();
+            }
+        }
+
+        let mut queue: VecDeque<&str> = in_degree
+            .iter()
+            .filter(|(_, &deg)| deg == 0)
+            .map(|(&name, _)| name)
+            .collect();
+
+        let mut result: Vec<&Step> = Vec::new();
+
+        while let Some(node) = queue.pop_front() {
+            let step = self.steps.iter().find(|s| s.name == node).unwrap();
+            result.push(step);
+
+            if let Some(neighbors) = self.adjacency.get(node) {
+                for neighbor in neighbors {
+                    let deg = in_degree.get_mut(neighbor.as_str()).unwrap();
+                    *deg -= 1;
+                    if *deg == 0 {
+                        queue.push_back(neighbor);
+                    }
+                }
+            }
+        }
+
+        result
+    }
+
+    pub fn topological_levels(&self) -> Vec<Vec<&Step>> {
+        let mut in_degree: HashMap<&str, usize> = HashMap::new();
+
+        for step in &self.steps {
+            in_degree.insert(&step.name, 0);
+        }
+
+        for step in &self.steps {
+            if let Some(deps) = self.reverse_adjacency.get(&step.name) {
+                *in_degree.get_mut(step.name.as_str()).unwrap() = deps.len();
+            }
+        }
+
+        let mut current_level: Vec<&str> = in_degree
+            .iter()
+            .filter(|(_, &deg)| deg == 0)
+            .map(|(&name, _)| name)
+            .collect();
+
+        let mut levels: Vec<Vec<&Step>> = Vec::new();
+
+        while !current_level.is_empty() {
+            let level_steps: Vec<&Step> = current_level
+                .iter()
+                .map(|&name| self.steps.iter().find(|s| s.name == name).unwrap())
+                .collect();
+
+            levels.push(level_steps);
+
+            let mut next_level: Vec<&str> = Vec::new();
+
+            for node in &current_level {
+                if let Some(neighbors) = self.adjacency.get(*node) {
+                    for neighbor in neighbors {
+                        let deg = in_degree.get_mut(neighbor.as_str()).unwrap();
+                        *deg -= 1;
+                        if *deg == 0 {
+                            next_level.push(neighbor);
+                        }
+                    }
+                }
+            }
+
+            current_level = next_level;
+        }
+
+        levels
+    }
+
+    pub fn get_step(&self, name: &str) -> Option<&Step> {
+        self.steps.iter().find(|s| s.name == name)
+    }
+
+    pub fn steps(&self) -> &[Step] {
+        &self.steps
+    }
+
+    pub fn get_dependents(&self, step_name: &str) -> Vec<&str> {
+        self.adjacency
+            .get(step_name)
+            .map(|deps| deps.iter().map(|s| s.as_str()).collect())
+            .unwrap_or_default()
+    }
+
+    /// Returns true if the given path is NOT produced by any step's output
+    /// (i.e., it's a source/input file).
+    pub fn is_source_path(&self, path: &str) -> bool {
+        !self.all_output_paths.contains(path)
+    }
+
+    pub fn get_dependencies(&self, step_name: &str) -> Vec<&str> {
+        self.reverse_adjacency
+            .get(step_name)
+            .map(|deps| deps.iter().map(|s| s.as_str()).collect())
+            .unwrap_or_default()
+    }
+
+    /// Generate a Mermaid flowchart representation of the DAG
+    pub fn to_mermaid(&self, direction: Direction) -> String {
+        let mut builder = FlowchartBuilder::new()
+            .direction(direction)
+            .title("Pipeline DAG");
+
+        // Add nodes for each step with appropriate shapes
+        for step in &self.steps {
+            let shape = if step.config.frozen {
+                NodeShape::Hexagon
+            } else if step.config.always_changed {
+                NodeShape::Circle
+            } else {
+                NodeShape::RoundedRect
+            };
+
+            let label = if step.config.frozen {
+                format!("{} ❄", step.name)
+            } else if step.config.always_changed {
+                format!("{} ↻", step.name)
+            } else {
+                step.name.clone()
+            };
+
+            // Create a safe ID by replacing invalid characters
+            let safe_id = step.name.replace('-', "_").replace('.', "_");
+            builder.add_node(Node::new(&safe_id, &label).with_shape(shape));
+        }
+
+        // Add edges for dependencies
+        for step in &self.steps {
+            let to_id = step.name.replace('-', "_").replace('.', "_");
+            if let Some(deps) = self.reverse_adjacency.get(&step.name) {
+                for dep in deps {
+                    let from_id = dep.replace('-', "_").replace('.', "_");
+                    builder.add_edge(Edge::new(&from_id, &to_id));
+                }
+            }
+        }
+
+        // Add styling for different node types
+        let mut frozen_nodes: Vec<String> = Vec::new();
+        let mut always_changed_nodes: Vec<String> = Vec::new();
+
+        for step in &self.steps {
+            let safe_id = step.name.replace('-', "_").replace('.', "_");
+            if step.config.frozen {
+                frozen_nodes.push(safe_id);
+            } else if step.config.always_changed {
+                always_changed_nodes.push(safe_id);
+            }
+        }
+
+        if !frozen_nodes.is_empty() {
+            builder.add_style(format!(
+                "style {} fill:#e0f7fa,stroke:#00acc1",
+                frozen_nodes.join(",")
+            ));
+        }
+        if !always_changed_nodes.is_empty() {
+            builder.add_style(format!(
+                "style {} fill:#fff3e0,stroke:#ff9800",
+                always_changed_nodes.join(",")
+            ));
+        }
+
+        builder.build()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::StepConfig;
+    use indexmap::IndexMap;
+
+    fn create_test_config() -> RvcConfig {
+        let mut steps = IndexMap::new();
+
+        steps.insert(
+            "prepare".to_string(),
+            StepConfig {
+                cmd: "python prepare.py".to_string(),
+                wdir: None,
+                inputs: {
+                    let mut m = IndexMap::new();
+                    m.insert("RAW".to_string(), "data/raw.csv".to_string());
+                    m
+                },
+                deps: vec![],
+                outputs: {
+                    let mut m = IndexMap::new();
+                    m.insert("PREPARED".to_string(), "data/prepared.csv".to_string());
+                    m
+                },
+                params: IndexMap::new(),
+                frozen: false,
+                always_changed: false,
+            },
+        );
+
+        steps.insert(
+            "train".to_string(),
+            StepConfig {
+                cmd: "python train.py".to_string(),
+                wdir: None,
+                inputs: {
+                    let mut m = IndexMap::new();
+                    m.insert("DATA".to_string(), "data/prepared.csv".to_string());
+                    m
+                },
+                deps: vec!["src/train.py".to_string()],
+                outputs: {
+                    let mut m = IndexMap::new();
+                    m.insert("MODEL".to_string(), "model.pkl".to_string());
+                    m
+                },
+                params: IndexMap::new(),
+                frozen: false,
+                always_changed: false,
+            },
+        );
+
+        steps.insert(
+            "evaluate".to_string(),
+            StepConfig {
+                cmd: "python evaluate.py".to_string(),
+                wdir: None,
+                inputs: {
+                    let mut m = IndexMap::new();
+                    m.insert("MODEL".to_string(), "model.pkl".to_string());
+                    m
+                },
+                deps: vec![],
+                outputs: {
+                    let mut m = IndexMap::new();
+                    m.insert("METRICS".to_string(), "metrics.json".to_string());
+                    m
+                },
+                params: IndexMap::new(),
+                frozen: false,
+                always_changed: false,
+            },
+        );
+
+        RvcConfig {
+            settings: Default::default(),
+            vars: serde_yaml::Value::Null,
+            steps,
+            flat_vars: IndexMap::new(),
+        }
+    }
+
+    #[test]
+    fn test_dag_build() {
+        let config = create_test_config();
+        let dag = Dag::build(&config).unwrap();
+
+        assert_eq!(dag.steps.len(), 3);
+    }
+
+    #[test]
+    fn test_topological_sort() {
+        let config = create_test_config();
+        let dag = Dag::build(&config).unwrap();
+
+        let sorted = dag.topological_sort();
+        let names: Vec<&str> = sorted.iter().map(|s| s.name.as_str()).collect();
+
+        let prepare_idx = names.iter().position(|&n| n == "prepare").unwrap();
+        let train_idx = names.iter().position(|&n| n == "train").unwrap();
+        let evaluate_idx = names.iter().position(|&n| n == "evaluate").unwrap();
+
+        assert!(prepare_idx < train_idx);
+        assert!(train_idx < evaluate_idx);
+    }
+
+    #[test]
+    fn test_topological_levels() {
+        let config = create_test_config();
+        let dag = Dag::build(&config).unwrap();
+
+        let levels = dag.topological_levels();
+
+        assert!(levels.len() >= 1);
+
+        let first_level_names: Vec<&str> = levels[0].iter().map(|s| s.name.as_str()).collect();
+        assert!(first_level_names.contains(&"prepare"));
+    }
+}

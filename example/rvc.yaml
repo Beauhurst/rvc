@@ -1,0 +1,57 @@
+settings:
+  algorithm: blake2b
+
+vars:
+  data_dir: data
+  reports_dir: out
+  paths:
+    data:
+      RAW: ${data_dir}/raw.txt
+      PREPARED: ${data_dir}/prepared.txt
+      WORD_COUNT: ${data_dir}/word_count.txt
+      RANDOM_NUMBERS: ${data_dir}/random.txt
+    reports:
+      REPORT: ${reports_dir}/report.txt
+
+  params:
+    MIN_NUM: -100
+    MAX_NUM: 100
+
+steps:
+  prepare:
+    cmd: cat $RAW | tr 'a-z' 'A-Z' > $PREPARED
+    inputs:
+      RAW: ${paths.data.RAW}
+    outputs:
+      PREPARED: ${paths.data.PREPARED}
+
+  process:
+    cmd: wc -w < $PREPARED > $WORD_COUNT
+    inputs:
+      PREPARED: ${paths.data.PREPARED}
+    outputs:
+      WORD_COUNT: ${paths.data.WORD_COUNT}
+
+  generate_random_numbers:
+    cmd: python3 generate_random_numbers.py
+    deps:
+      - generate_random_numbers.py
+    inputs:
+      PREPARED: ${paths.data.PREPARED}
+      SEED: ${paths.data.WORD_COUNT}
+    outputs:
+      RANDOM_NUMBERS: ${paths.data.RANDOM_NUMBERS}
+    params:
+      MIN_NUM: ${params.MIN_NUM}
+      MAX_NUM: ${params.MAX_NUM}
+
+  report:
+    cmd: |
+      {
+        echo "Words:"
+        cat $WORD_COUNT
+      } > $REPORT
+    inputs:
+      WORD_COUNT: ${paths.data.WORD_COUNT}
+    outputs:
+      REPORT: ${paths.reports.REPORT}

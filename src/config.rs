@@ -1,0 +1,509 @@
+use crate::error::{Result, RvcError};
+use crate::hash::HashAlgorithm;
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+/// Root configuration structure for rvc.yaml
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RvcConfig {
+    #[serde(default)]
+    pub settings: Settings,
+
+    /// Reusable variables that can be referenced as ${VAR_NAME} or ${namespace.VAR_NAME} in steps
+    /// Supports both flat and nested (namespaced) variables
+    #[serde(default)]
+    pub vars: serde_yaml::Value,
+
+    #[serde(default)]
+    pub steps: IndexMap<String, StepConfig>,
+
+    /// Flattened variables for substitution (computed after parsing)
+    #[serde(skip)]
+    pub flat_vars: IndexMap<String, String>,
+}
+
+/// Global settings for the pipeline
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Settings {
+    /// Hash algorithm: md5, sha256, blake2b
+    #[serde(default)]
+    pub algorithm: AlgorithmSetting,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum AlgorithmSetting {
+    #[default]
+    Md5,
+    Sha256,
+    Blake2b,
+}
+
+impl From<AlgorithmSetting> for HashAlgorithm {
+    fn from(setting: AlgorithmSetting) -> Self {
+        match setting {
+            AlgorithmSetting::Md5 => HashAlgorithm::Md5,
+            AlgorithmSetting::Sha256 => HashAlgorithm::Sha256,
+            AlgorithmSetting::Blake2b => HashAlgorithm::Blake2b,
+        }
+    }
+}
+
+/// Configuration for a single pipeline step
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StepConfig {
+    /// Command to execute
+    pub cmd: String,
+
+    /// Working directory for the command
+    #[serde(default)]
+    pub wdir: Option<String>,
+
+    /// Named input data files: ENV_VAR_NAME -> file_path
+    /// Hashed, cached, and exposed as environment variables
+    #[serde(default)]
+    pub inputs: IndexMap<String, String>,
+
+    /// Dependency file paths (e.g. scripts, configs)
+    /// Hashed for change detection, but not cached or named
+    #[serde(default)]
+    pub deps: Vec<String>,
+
+    /// Named outputs: ENV_VAR_NAME -> file_path
+    /// Hashed, cached, and exposed as environment variables
+    #[serde(default)]
+    pub outputs: IndexMap<String, String>,
+
+    /// Named parameters: ENV_VAR_NAME -> value
+    /// Exposed as environment variables
+    #[serde(default)]
+    pub params: IndexMap<String, String>,
+
+    /// If true, step is skipped during run
+    #[serde(default)]
+    pub frozen: bool,
+
+    /// If true, step always runs regardless of dependency changes
+    #[serde(default)]
+    pub always_changed: bool,
+}
+
+impl StepConfig {
+    /// Get all input file paths
+    pub fn input_paths(&self) -> Vec<&str> {
+        self.inputs.values().map(|s| s.as_str()).collect()
+    }
+
+    /// Get all dependency file paths
+    pub fn dep_paths(&self) -> Vec<&str> {
+        self.deps.iter().map(|s| s.as_str()).collect()
+    }
+
+    /// Get all output file paths
+    pub fn output_paths(&self) -> Vec<&str> {
+        self.outputs.values().map(|s| s.as_str()).collect()
+    }
+
+    /// Get environment variables for this step (inputs + outputs + params)
+    pub fn env_vars(&self) -> IndexMap<String, String> {
+        let mut env = IndexMap::new();
+        for (name, path) in &self.inputs {
+            env.insert(name.clone(), path.clone());
+        }
+        for (name, path) in &self.outputs {
+            env.insert(name.clone(), path.clone());
+        }
+        for (name, value) in &self.params {
+            env.insert(name.clone(), value.clone());
+        }
+        env
+    }
+}
+
+/// Substitute variables in a string using ${VAR_NAME} or ${namespace.VAR_NAME} syntax
+fn substitute_vars(s: &str, vars: &IndexMap<String, String>) -> String {
+    let mut result = s.to_string();
+    for (name, value) in vars {
+        let pattern = format!("${{{}}}", name);
+        result = result.replace(&pattern, value);
+    }
+    result
+}
+
+/// Flatten nested YAML values into dot-notation keys
+/// e.g., { data: { RAW: "file.txt" } } becomes { "data.RAW": "file.txt" }
+fn flatten_vars_recursive(value: &serde_yaml::Value, prefix: &str, result: &mut IndexMap<String, String>) {
+    match value {
+        serde_yaml::Value::Mapping(map) => {
+            for (k, v) in map {
+                if let serde_yaml::Value::String(key) = k {
+                    let new_prefix = if prefix.is_empty() {
+                        key.clone()
+                    } else {
+                        format!("{}.{}", prefix, key)
+                    };
+                    flatten_vars_recursive(v, &new_prefix, result);
+                }
+            }
+        }
+        serde_yaml::Value::String(s) => {
+            if !prefix.is_empty() {
+                result.insert(prefix.to_string(), s.clone());
+            }
+        }
+        serde_yaml::Value::Number(n) => {
+            if !prefix.is_empty() {
+                result.insert(prefix.to_string(), n.to_string());
+            }
+        }
+        serde_yaml::Value::Bool(b) => {
+            if !prefix.is_empty() {
+                result.insert(prefix.to_string(), b.to_string());
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Flatten nested YAML values and resolve internal variable references
+/// First flattens to dot-notation, then resolves ${var} references within values
+fn flatten_vars(value: &serde_yaml::Value, result: &mut IndexMap<String, String>) {
+    // Step 1: Flatten the structure to dot-notation
+    flatten_vars_recursive(value, "", result);
+    
+    // Step 2: Resolve variable references within the flattened values
+    // Keep iterating until no more substitutions are made (handles chained references)
+    let max_iterations = 100; // Prevent infinite loops from circular references
+    for _ in 0..max_iterations {
+        let mut changed = false;
+        let current_vars = result.clone();
+        
+        for value in result.values_mut() {
+            let new_value = substitute_vars(value, &current_vars);
+            if new_value != *value {
+                *value = new_value;
+                changed = true;
+            }
+        }
+        
+        if !changed {
+            break;
+        }
+    }
+}
+
+impl RvcConfig {
+    pub fn load(path: &Path) -> Result<Self> {
+        let content = std::fs::read_to_string(path).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                RvcError::ConfigNotFound(path.display().to_string())
+            } else {
+                RvcError::FileRead {
+                    path: path.display().to_string(),
+                    source: e,
+                }
+            }
+        })?;
+
+        let mut config: RvcConfig =
+            serde_yaml::from_str(&content).map_err(|e| RvcError::YamlParse {
+                path: path.display().to_string(),
+                source: e,
+            })?;
+
+        // Apply variable substitution to all steps
+        config.apply_vars();
+
+        Ok(config)
+    }
+
+    /// Flatten nested vars into dot-notation and apply variable substitution to all steps
+    fn apply_vars(&mut self) {
+        // Flatten the vars into dot-notation and resolve internal references
+        flatten_vars(&self.vars, &mut self.flat_vars);
+
+        if self.flat_vars.is_empty() {
+            return;
+        }
+
+        for step in self.steps.values_mut() {
+            // Substitute in command
+            step.cmd = substitute_vars(&step.cmd, &self.flat_vars);
+
+            // Substitute in working directory
+            if let Some(ref wdir) = step.wdir {
+                step.wdir = Some(substitute_vars(wdir, &self.flat_vars));
+            }
+
+            // Substitute in input paths
+            for path in step.inputs.values_mut() {
+                *path = substitute_vars(path, &self.flat_vars);
+            }
+
+            // Substitute in dependency paths
+            for path in step.deps.iter_mut() {
+                *path = substitute_vars(path, &self.flat_vars);
+            }
+
+            // Substitute in output paths
+            for path in step.outputs.values_mut() {
+                *path = substitute_vars(path, &self.flat_vars);
+            }
+
+            // Substitute in params
+            for value in step.params.values_mut() {
+                *value = substitute_vars(value, &self.flat_vars);
+            }
+        }
+    }
+
+    pub fn algorithm(&self) -> HashAlgorithm {
+        self.settings.algorithm.clone().into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_rvc_yaml() {
+        let yaml = r#"
+settings:
+  algorithm: sha256
+
+steps:
+  prepare:
+    cmd: python prepare.py
+    inputs:
+      RAW_DATA: data/raw.csv
+    outputs:
+      PREPARED: data/prepared.csv
+    params:
+      MODE: fast
+
+  train:
+    cmd: python train.py
+    deps:
+      - src/train.py
+    inputs:
+      DATA: data/prepared.csv
+    outputs:
+      MODEL: model.pkl
+"#;
+        let config: RvcConfig = serde_yaml::from_str(yaml).unwrap();
+        assert_eq!(config.steps.len(), 2);
+        assert!(config.steps.contains_key("prepare"));
+        assert!(config.steps.contains_key("train"));
+
+        // Check settings
+        assert!(matches!(
+            config.settings.algorithm,
+            AlgorithmSetting::Sha256
+        ));
+
+        // Check named inputs/outputs
+        let prepare = &config.steps["prepare"];
+        assert_eq!(
+            prepare.inputs.get("RAW_DATA"),
+            Some(&"data/raw.csv".to_string())
+        );
+        assert_eq!(
+            prepare.outputs.get("PREPARED"),
+            Some(&"data/prepared.csv".to_string())
+        );
+        assert_eq!(
+            prepare.params.get("MODE"),
+            Some(&"fast".to_string())
+        );
+
+        // Check deps
+        let train = &config.steps["train"];
+        assert_eq!(train.deps, vec!["src/train.py"]);
+    }
+
+    #[test]
+    fn test_env_vars() {
+        let yaml = r#"
+steps:
+  process:
+    cmd: python process.py
+    inputs:
+      INPUT_FILE: data/input.csv
+    deps:
+      - config.yaml
+    outputs:
+      OUTPUT_FILE: data/output.csv
+    params:
+      MODE: fast
+"#;
+        let config: RvcConfig = serde_yaml::from_str(yaml).unwrap();
+        let step = &config.steps["process"];
+
+        let env = step.env_vars();
+        assert_eq!(env.get("INPUT_FILE"), Some(&"data/input.csv".to_string()));
+        // deps are NOT env vars
+        assert_eq!(env.get("config.yaml"), None);
+        assert_eq!(env.get("OUTPUT_FILE"), Some(&"data/output.csv".to_string()));
+        assert_eq!(env.get("MODE"), Some(&"fast".to_string()));
+    }
+
+    #[test]
+    fn test_default_algorithm() {
+        let yaml = r#"
+steps:
+  test:
+    cmd: echo hello
+"#;
+        let config: RvcConfig = serde_yaml::from_str(yaml).unwrap();
+        assert!(matches!(config.settings.algorithm, AlgorithmSetting::Md5));
+    }
+
+    #[test]
+    fn test_vars_substitution() {
+        let yaml = r#"
+vars:
+  DATA_DIR: data/processed
+  MODEL_DIR: models/v1
+
+steps:
+  train:
+    cmd: python train.py --data ${DATA_DIR}
+    inputs:
+      DATA: ${DATA_DIR}/train.csv
+    deps:
+      - ${DATA_DIR}/schema.py
+    outputs:
+      MODEL: ${MODEL_DIR}/model.pkl
+"#;
+        let config = RvcConfig::load_from_str(yaml).unwrap();
+        let train = &config.steps["train"];
+
+        assert_eq!(train.cmd, "python train.py --data data/processed");
+        assert_eq!(
+            train.inputs.get("DATA"),
+            Some(&"data/processed/train.csv".to_string())
+        );
+        assert_eq!(train.deps, vec!["data/processed/schema.py"]);
+        assert_eq!(
+            train.outputs.get("MODEL"),
+            Some(&"models/v1/model.pkl".to_string())
+        );
+    }
+
+    #[test]
+    fn test_namespaced_vars_substitution() {
+        let yaml = r#"
+vars:
+  data:
+    RAW: data/raw.txt
+    PREPARED: data/prepared.txt
+  output:
+    REPORT: output/report.txt
+
+steps:
+  prepare:
+    cmd: cat ${data.RAW} > ${data.PREPARED}
+    inputs:
+      RAW: ${data.RAW}
+    outputs:
+      PREPARED: ${data.PREPARED}
+
+  report:
+    cmd: echo "Report" > ${output.REPORT}
+    inputs:
+      INPUT: ${data.PREPARED}
+    outputs:
+      REPORT: ${output.REPORT}
+"#;
+        let config = RvcConfig::load_from_str(yaml).unwrap();
+        
+        let prepare = &config.steps["prepare"];
+        assert_eq!(prepare.cmd, "cat data/raw.txt > data/prepared.txt");
+        assert_eq!(
+            prepare.inputs.get("RAW"),
+            Some(&"data/raw.txt".to_string())
+        );
+        assert_eq!(
+            prepare.outputs.get("PREPARED"),
+            Some(&"data/prepared.txt".to_string())
+        );
+
+        let report = &config.steps["report"];
+        assert_eq!(
+            report.inputs.get("INPUT"),
+            Some(&"data/prepared.txt".to_string())
+        );
+        assert_eq!(
+            report.outputs.get("REPORT"),
+            Some(&"output/report.txt".to_string())
+        );
+    }
+
+    #[test]
+    fn test_nested_vars_interpolation() {
+        let yaml = r#"
+vars:
+  base_dir: /project
+  data_dir: ${base_dir}/data
+  paths:
+    data:
+      RAW: ${data_dir}/raw.txt
+      PREPARED: ${data_dir}/prepared.txt
+    output:
+      REPORT: ${base_dir}/output/report.txt
+
+steps:
+  prepare:
+    cmd: cat $RAW > $PREPARED
+    inputs:
+      RAW: ${paths.data.RAW}
+    outputs:
+      PREPARED: ${paths.data.PREPARED}
+
+  report:
+    cmd: echo "Report" > $REPORT
+    inputs:
+      INPUT: ${paths.data.PREPARED}
+    outputs:
+      REPORT: ${paths.output.REPORT}
+"#;
+        let config = RvcConfig::load_from_str(yaml).unwrap();
+        
+        // Check that nested interpolation worked
+        let prepare = &config.steps["prepare"];
+        assert_eq!(
+            prepare.inputs.get("RAW"),
+            Some(&"/project/data/raw.txt".to_string())
+        );
+        assert_eq!(
+            prepare.outputs.get("PREPARED"),
+            Some(&"/project/data/prepared.txt".to_string())
+        );
+
+        let report = &config.steps["report"];
+        assert_eq!(
+            report.inputs.get("INPUT"),
+            Some(&"/project/data/prepared.txt".to_string())
+        );
+        assert_eq!(
+            report.outputs.get("REPORT"),
+            Some(&"/project/output/report.txt".to_string())
+        );
+    }
+}
+
+impl RvcConfig {
+    /// Load config from a string (for testing)
+    #[cfg(test)]
+    fn load_from_str(content: &str) -> Result<Self> {
+        let mut config: RvcConfig =
+            serde_yaml::from_str(content).map_err(|e| RvcError::YamlParse {
+                path: "<string>".to_string(),
+                source: e,
+            })?;
+        config.apply_vars();
+        Ok(config)
+    }
+}

@@ -1,0 +1,45 @@
+use thiserror::Error;
+
+#[derive(Error, Debug)]
+pub enum RvcError {
+    #[error("Failed to read file '{path}': {source}")]
+    FileRead {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+
+    #[error("Failed to write file '{path}': {source}")]
+    FileWrite {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+
+    #[error("Failed to parse YAML in '{path}': {source}")]
+    YamlParse {
+        path: String,
+        #[source]
+        source: serde_yaml::Error,
+    },
+
+    #[error("Stage '{name}' not found")]
+    StageNotFound { name: String },
+
+    #[error("Circular dependency detected in pipeline")]
+    CircularDependency,
+
+    #[error("Command execution failed for step '{step}': {message}")]
+    CommandFailed { step: String, message: String },
+
+    #[error("Invalid hash algorithm: {0}")]
+    InvalidHashAlgorithm(String),
+
+    #[error("Missing dependency '{dep}' for step '{step}'")]
+    MissingDependency { step: String, dep: String },
+
+    #[error("Configuration file not found: {0}")]
+    ConfigNotFound(String),
+}
+
+pub type Result<T> = std::result::Result<T, RvcError>;

@@ -1,0 +1,39 @@
+[package]
+name = "rvc"
+version = "0.1.0"
+edition = "2021"
+description = "Rust Version Control - A CLI tool for data pipeline management, compatible with DVC"
+license = "MIT"
+
+[dependencies]
+# CLI
+clap = { version = "4", features = ["derive"] }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
+
+# Hashing (RustCrypto)
+md-5 = "0.10"
+sha2 = "0.10"
+blake2 = "0.10"
+digest = "0.10"
+
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+
+# Error handling
+thiserror = "1"
+anyhow = "1"
+
+# Terminal colors
+colored = "2"
+
+# Indexmap for preserving order
+indexmap = { version = "2", features = ["serde"] }
+
+# Low-level file operations
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
