@@ -25,7 +25,7 @@ pub async fn run(cli: Cli) -> Result<()> {
         Commands::Run {
             steps,
             force,
-            sequential,
+            no_parallel,
         } => {
             pipeline::run_pipeline(
                 &cli.file,
@@ -35,7 +35,7 @@ pub async fn run(cli: Cli) -> Result<()> {
                 cli.verbose,
                 &steps,
                 force,
-                sequential,
+                no_parallel,
             )
             .await?;
         }

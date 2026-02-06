@@ -19,7 +19,7 @@ pub struct Executor {
     dry_run: bool,
     verbose: bool,
     force: bool,
-    sequential: bool,
+    no_parallel: bool,
 }
 
 #[derive(Debug)]
@@ -39,7 +39,7 @@ impl Executor {
         dry_run: bool,
         verbose: bool,
         force: bool,
-        sequential: bool,
+        no_parallel: bool,
     ) -> Result<Self> {
         let dag = Dag::build(config)?;
 
@@ -51,7 +51,7 @@ impl Executor {
             dry_run,
             verbose,
             force,
-            sequential,
+            no_parallel,
         })
     }
 
@@ -126,31 +126,63 @@ impl Executor {
                 continue;
             }
 
-            let level_results = self.run_level(&steps_to_run).await?;
+            // Split into batches: parallel steps together, each sequential step alone
+            let batches = self.split_into_batches(&steps_to_run);
 
-            for result in &level_results {
-                if result.success {
-                    if let Some(step) = self.dag.get_step(&result.step_name) {
-                        let wdir = step
-                            .config
-                            .wdir
-                            .as_ref()
-                            .map(|w| self.base_dir.join(w))
-                            .unwrap_or_else(|| self.base_dir.clone());
+            for batch in batches {
+                let batch_results = self.run_level(&batch).await?;
 
-                        cache_step_source_inputs(step, &self.dag, &wdir, &self.base_dir, self.algorithm)?;
-                        cache_step_outputs(step, &wdir, &self.base_dir, self.algorithm)?;
+                for result in &batch_results {
+                    if result.success {
+                        if let Some(step) = self.dag.get_step(&result.step_name) {
+                            let wdir = step
+                                .config
+                                .wdir
+                                .as_ref()
+                                .map(|w| self.base_dir.join(w))
+                                .unwrap_or_else(|| self.base_dir.clone());
 
-                        let step_lock = step.create_lock(&wdir, self.algorithm)?;
-                        self.lock.set_step(result.step_name.clone(), step_lock);
+                            cache_step_source_inputs(step, &self.dag, &wdir, &self.base_dir, self.algorithm)?;
+                            cache_step_outputs(step, &wdir, &self.base_dir, self.algorithm)?;
+
+                            let step_lock = step.create_lock(&wdir, self.algorithm)?;
+                            self.lock.set_step(result.step_name.clone(), step_lock);
+                        }
                     }
                 }
-            }
 
-            results.extend(level_results);
+                results.extend(batch_results);
+            }
         }
 
         Ok(results)
+    }
+
+    /// Split a level's steps into execution batches.
+    /// Non-sequential steps are grouped together; each sequential step gets its own batch.
+    fn split_into_batches<'a>(&self, steps: &[&'a Step]) -> Vec<Vec<&'a Step>> {
+        let mut parallel: Vec<&'a Step> = Vec::new();
+        let mut sequential: Vec<&'a Step> = Vec::new();
+
+        for &step in steps {
+            if step.config.sequential {
+                sequential.push(step);
+            } else {
+                parallel.push(step);
+            }
+        }
+
+        let mut batches: Vec<Vec<&'a Step>> = Vec::new();
+
+        if !parallel.is_empty() {
+            batches.push(parallel);
+        }
+
+        for step in sequential {
+            batches.push(vec![step]);
+        }
+
+        batches
     }
 
     async fn run_level(&self, steps: &[&Step]) -> Result<Vec<ExecutionResult>> {
@@ -178,7 +210,7 @@ impl Executor {
             return Ok(results);
         }
 
-        let max_concurrent = if self.sequential { 1 } else { num_cpus() };
+        let max_concurrent = if self.no_parallel { 1 } else { num_cpus() };
         let semaphore = Arc::new(Semaphore::new(max_concurrent));
         let mut handles = Vec::new();
 

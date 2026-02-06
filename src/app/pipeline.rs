@@ -11,7 +11,7 @@ pub(super) async fn run_pipeline(
     verbose: bool,
     _filter_steps: &[String],
     force: bool,
-    sequential: bool,
+    no_parallel: bool,
 ) -> Result<()> {
     let config = RvcConfig::load(Path::new(config_path))
         .with_context(|| format!("Failed to load {}", config_path))?;
@@ -27,7 +27,7 @@ pub(super) async fn run_pipeline(
         dry_run,
         verbose,
         force,
-        sequential,
+        no_parallel,
     )
     .with_context(|| "Failed to initialize executor")?;
 

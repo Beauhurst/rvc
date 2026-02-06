@@ -151,6 +151,10 @@ pub struct StepConfig {
     /// If true, step always runs regardless of dependency changes
     #[serde(default)]
     pub always_changed: bool,
+
+    /// If true, step runs in isolation (not in parallel with other steps in the same level)
+    #[serde(default)]
+    pub sequential: bool,
 }
 
 impl StepConfig {

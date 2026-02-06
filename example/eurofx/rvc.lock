@@ -1,0 +1,131 @@
+version: ''
+algorithm: md5
+steps:
+  download:
+    cmd: |
+      mkdir -p data
+      curl -sL "https://csvbase.com/table-munger/eurofxref-hist.csv" -o "$RAW"
+    outputs:
+      RAW:
+        path: data/eurofxref-hist.csv
+        hash: 2eaf424287eb3ba5a23c0d8b7eecdd4f
+        size: 8067261
+  extremes:
+    cmd: |
+      mkdir -p out
+      echo "currency,min_rate,max_rate,first_date,last_date" > "$EXTREMES"
+      awk -F, '
+        NR > 1 && $4 != "" {
+          c = $3; r = $4 + 0
+          if (!(c in min_r) || r < min_r[c]) min_r[c] = r
+          if (!(c in max_r) || r > max_r[c]) max_r[c] = r
+          if (!(c in first_d)) first_d[c] = $2
+          last_d[c] = $2
+        }
+        END {
+          for (c in min_r)
+            printf "%s,%s,%s,%s,%s\n", c, min_r[c], max_r[c], first_d[c], last_d[c]
+        }
+      ' "$RAW" | sort >> "$EXTREMES"
+      wc -l < "$EXTREMES" | xargs printf '{"currencies": %s}\n' > "$EXTREMES_METRIC"
+    inputs:
+      RAW:
+        path: data/eurofxref-hist.csv
+        hash: 2eaf424287eb3ba5a23c0d8b7eecdd4f
+        size: 8067261
+    outputs:
+      EXTREMES:
+        path: out/extremes.csv
+        hash: 1f28d45d9012769c80ad0141a9ddc837
+        size: 1571
+    metrics:
+      EXTREMES_METRIC:
+        path: out/extremes_metric.json
+        hash: bad1767e9bf5ce92c935fe74b31c9b44
+        size: 19
+  filter_majors:
+    cmd: |
+      mkdir -p out
+      head -1 "$RAW" > "$MAJORS"
+      awk -F, '$3 ~ /^(USD|GBP|JPY|CHF)$/ && $2 >= "2021-01-01"' "$RAW" >> "$MAJORS"
+      wc -l < "$MAJORS" | xargs printf '{"rows": %s}\n' > "$MAJORS_METRIC"
+    inputs:
+      RAW:
+        path: data/eurofxref-hist.csv
+        hash: 2eaf424287eb3ba5a23c0d8b7eecdd4f
+        size: 8067261
+    outputs:
+      MAJORS:
+        path: out/majors.csv
+        hash: 174af3c1b26ede97347ea6164988d8e7
+        size: 115215
+    metrics:
+      MAJORS_METRIC:
+        path: out/majors_metric.json
+        hash: 6c1fb634dbc64b771b3dea0f16d7d8bb
+        size: 15
+  monthly_avg:
+    cmd: |
+      mkdir -p out
+      echo "month,currency,avg_rate" > "$MONTHLY"
+      awk -F, '
+        NR > 1 && $2 >= "2024-01-01" && $2 < "2025-01-01" && $4 != "" {
+          month = substr($2, 1, 7)
+          key = month "," $3
+          sum[key] += $4
+          cnt[key]++
+        }
+        END {
+          for (k in sum) printf "%s,%.6f\n", k, sum[k]/cnt[k]
+        }
+      ' "$RAW" | sort >> "$MONTHLY"
+      wc -l < "$MONTHLY" | xargs printf '{"rows": %s}\n' > "$MONTHLY_METRIC"
+    inputs:
+      RAW:
+        path: data/eurofxref-hist.csv
+        hash: 2eaf424287eb3ba5a23c0d8b7eecdd4f
+        size: 8067261
+    outputs:
+      MONTHLY:
+        path: out/monthly_avg_2024.csv
+        hash: 1d3718ba38b8ad2402204c4dcc5da364
+        size: 5322
+    metrics:
+      MONTHLY_METRIC:
+        path: out/monthly_metric.json
+        hash: 5b437da78a66cf4e7c860ccc63fad16f
+        size: 14
+  summary:
+    cmd: |
+      mkdir -p out
+      echo "=== Euro FX Pipeline Summary ===" > "$REPORT"
+      echo "" >> "$REPORT"
+      echo "Majors (recent):" >> "$REPORT"
+      head -5 "$MAJORS" >> "$REPORT"
+      echo "..." >> "$REPORT"
+      echo "" >> "$REPORT"
+      echo "Monthly averages (2024, first 5):" >> "$REPORT"
+      head -6 "$MONTHLY" >> "$REPORT"
+      echo "..." >> "$REPORT"
+      echo "" >> "$REPORT"
+      echo "Extremes (first 5):" >> "$REPORT"
+      head -6 "$EXTREMES" >> "$REPORT"
+      echo "..." >> "$REPORT"
+    inputs:
+      MAJORS:
+        path: out/majors.csv
+        hash: 174af3c1b26ede97347ea6164988d8e7
+        size: 115215
+      MONTHLY:
+        path: out/monthly_avg_2024.csv
+        hash: 1d3718ba38b8ad2402204c4dcc5da364
+        size: 5322
+      EXTREMES:
+        path: out/extremes.csv
+        hash: 1f28d45d9012769c80ad0141a9ddc837
+        size: 1571
+    outputs:
+      REPORT:
+        path: out/summary.txt
+        hash: 23033ed0feebae0646d444137e38c0bb
+        size: 649

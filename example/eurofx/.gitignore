@@ -1,0 +1,7 @@
+# BEGIN RVC managed
+/.rvc
+/data/eurofxref-hist.csv
+/out/extremes.csv
+/out/majors.csv
+/out/monthly_avg_2024.csv
+# END RVC managed

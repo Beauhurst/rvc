@@ -1,40 +1,40 @@
-{"timestamp": "2026-02-06T22:39:04.189507+00:00", "epoch": 1, "train_loss": 0.6686, "train_acc": 0.6138, "val_loss": 0.6432, "val_acc": 0.6425}
-{"timestamp": "2026-02-06T22:39:04.196698+00:00", "epoch": 2, "train_loss": 0.6431, "train_acc": 0.625, "val_loss": 0.6107, "val_acc": 0.6425}
-{"timestamp": "2026-02-06T22:39:04.205302+00:00", "epoch": 3, "train_loss": 0.6128, "train_acc": 0.6615, "val_loss": 0.5654, "val_acc": 0.8045}
-{"timestamp": "2026-02-06T22:39:04.213242+00:00", "epoch": 4, "train_loss": 0.5703, "train_acc": 0.7654, "val_loss": 0.5158, "val_acc": 0.8268}
-{"timestamp": "2026-02-06T22:39:04.220956+00:00", "epoch": 5, "train_loss": 0.5337, "train_acc": 0.7809, "val_loss": 0.4755, "val_acc": 0.8212}
-{"timestamp": "2026-02-06T22:39:04.228415+00:00", "epoch": 6, "train_loss": 0.5079, "train_acc": 0.7893, "val_loss": 0.4496, "val_acc": 0.8156}
-{"timestamp": "2026-02-06T22:39:04.236445+00:00", "epoch": 7, "train_loss": 0.4881, "train_acc": 0.7823, "val_loss": 0.4332, "val_acc": 0.8212}
-{"timestamp": "2026-02-06T22:39:04.244276+00:00", "epoch": 8, "train_loss": 0.489, "train_acc": 0.7851, "val_loss": 0.4261, "val_acc": 0.8268}
-{"timestamp": "2026-02-06T22:39:04.252508+00:00", "epoch": 9, "train_loss": 0.4774, "train_acc": 0.7921, "val_loss": 0.4195, "val_acc": 0.8268}
-{"timestamp": "2026-02-06T22:39:04.259608+00:00", "epoch": 10, "train_loss": 0.4749, "train_acc": 0.7865, "val_loss": 0.418, "val_acc": 0.8268}
-{"timestamp": "2026-02-06T22:39:04.266778+00:00", "epoch": 11, "train_loss": 0.4754, "train_acc": 0.7851, "val_loss": 0.4151, "val_acc": 0.8268}
-{"timestamp": "2026-02-06T22:39:04.273348+00:00", "epoch": 12, "train_loss": 0.4734, "train_acc": 0.7837, "val_loss": 0.413, "val_acc": 0.8268}
-{"timestamp": "2026-02-06T22:39:04.280054+00:00", "epoch": 13, "train_loss": 0.4585, "train_acc": 0.8034, "val_loss": 0.408, "val_acc": 0.8268}
-{"timestamp": "2026-02-06T22:39:04.286384+00:00", "epoch": 14, "train_loss": 0.4748, "train_acc": 0.7879, "val_loss": 0.4069, "val_acc": 0.8268}
-{"timestamp": "2026-02-06T22:39:04.293194+00:00", "epoch": 15, "train_loss": 0.4612, "train_acc": 0.7907, "val_loss": 0.4056, "val_acc": 0.8268}
-{"timestamp": "2026-02-06T22:39:04.301891+00:00", "epoch": 16, "train_loss": 0.4657, "train_acc": 0.8048, "val_loss": 0.4049, "val_acc": 0.8268}
-{"timestamp": "2026-02-06T22:39:04.309769+00:00", "epoch": 17, "train_loss": 0.46, "train_acc": 0.802, "val_loss": 0.4025, "val_acc": 0.8268}
-{"timestamp": "2026-02-06T22:39:04.320934+00:00", "epoch": 18, "train_loss": 0.448, "train_acc": 0.7978, "val_loss": 0.4015, "val_acc": 0.8324}
-{"timestamp": "2026-02-06T22:39:04.332279+00:00", "epoch": 19, "train_loss": 0.4561, "train_acc": 0.8062, "val_loss": 0.3976, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.341188+00:00", "epoch": 20, "train_loss": 0.4578, "train_acc": 0.7935, "val_loss": 0.3971, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.347494+00:00", "epoch": 21, "train_loss": 0.4645, "train_acc": 0.7921, "val_loss": 0.3972, "val_acc": 0.8324}
-{"timestamp": "2026-02-06T22:39:04.354147+00:00", "epoch": 22, "train_loss": 0.4566, "train_acc": 0.7921, "val_loss": 0.3968, "val_acc": 0.8324}
-{"timestamp": "2026-02-06T22:39:04.360574+00:00", "epoch": 23, "train_loss": 0.4504, "train_acc": 0.7949, "val_loss": 0.3952, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.367349+00:00", "epoch": 24, "train_loss": 0.4551, "train_acc": 0.7921, "val_loss": 0.3935, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.373751+00:00", "epoch": 25, "train_loss": 0.47, "train_acc": 0.7907, "val_loss": 0.3949, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.381087+00:00", "epoch": 26, "train_loss": 0.4546, "train_acc": 0.8048, "val_loss": 0.393, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.388200+00:00", "epoch": 27, "train_loss": 0.458, "train_acc": 0.7935, "val_loss": 0.3941, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.395525+00:00", "epoch": 28, "train_loss": 0.4612, "train_acc": 0.7921, "val_loss": 0.3947, "val_acc": 0.8324}
-{"timestamp": "2026-02-06T22:39:04.403903+00:00", "epoch": 29, "train_loss": 0.447, "train_acc": 0.8062, "val_loss": 0.3924, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.412440+00:00", "epoch": 30, "train_loss": 0.4524, "train_acc": 0.802, "val_loss": 0.3952, "val_acc": 0.8324}
-{"timestamp": "2026-02-06T22:39:04.422301+00:00", "epoch": 31, "train_loss": 0.4533, "train_acc": 0.8048, "val_loss": 0.3928, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.432707+00:00", "epoch": 32, "train_loss": 0.4504, "train_acc": 0.7992, "val_loss": 0.3909, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.440769+00:00", "epoch": 33, "train_loss": 0.4466, "train_acc": 0.7935, "val_loss": 0.3898, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.448906+00:00", "epoch": 34, "train_loss": 0.4627, "train_acc": 0.7823, "val_loss": 0.3898, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.457465+00:00", "epoch": 35, "train_loss": 0.4516, "train_acc": 0.7865, "val_loss": 0.3912, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.469407+00:00", "epoch": 36, "train_loss": 0.4649, "train_acc": 0.7921, "val_loss": 0.3925, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.478167+00:00", "epoch": 37, "train_loss": 0.4611, "train_acc": 0.8076, "val_loss": 0.3921, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.487023+00:00", "epoch": 38, "train_loss": 0.4554, "train_acc": 0.7963, "val_loss": 0.3912, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.496068+00:00", "epoch": 39, "train_loss": 0.4526, "train_acc": 0.7978, "val_loss": 0.3915, "val_acc": 0.838}
-{"timestamp": "2026-02-06T22:39:04.505800+00:00", "epoch": 40, "train_loss": 0.4677, "train_acc": 0.7935, "val_loss": 0.3898, "val_acc": 0.838}
+{"timestamp": "2026-02-06T23:10:26.453309+00:00", "epoch": 1, "train_loss": 0.6663, "train_acc": 0.6101}
+{"timestamp": "2026-02-06T23:10:26.459482+00:00", "epoch": 2, "train_loss": 0.6479, "train_acc": 0.6101}
+{"timestamp": "2026-02-06T23:10:26.465629+00:00", "epoch": 3, "train_loss": 0.621, "train_acc": 0.6185}
+{"timestamp": "2026-02-06T23:10:26.471855+00:00", "epoch": 4, "train_loss": 0.5799, "train_acc": 0.7195}
+{"timestamp": "2026-02-06T23:10:26.477783+00:00", "epoch": 5, "train_loss": 0.5397, "train_acc": 0.7812}
+{"timestamp": "2026-02-06T23:10:26.483678+00:00", "epoch": 6, "train_loss": 0.5019, "train_acc": 0.791}
+{"timestamp": "2026-02-06T23:10:26.489835+00:00", "epoch": 7, "train_loss": 0.4816, "train_acc": 0.7924}
+{"timestamp": "2026-02-06T23:10:26.495727+00:00", "epoch": 8, "train_loss": 0.4806, "train_acc": 0.7882}
+{"timestamp": "2026-02-06T23:10:26.501477+00:00", "epoch": 9, "train_loss": 0.477, "train_acc": 0.7924}
+{"timestamp": "2026-02-06T23:10:26.507252+00:00", "epoch": 10, "train_loss": 0.477, "train_acc": 0.7882}
+{"timestamp": "2026-02-06T23:10:26.514212+00:00", "epoch": 11, "train_loss": 0.4589, "train_acc": 0.7882}
+{"timestamp": "2026-02-06T23:10:26.521094+00:00", "epoch": 12, "train_loss": 0.4752, "train_acc": 0.7952}
+{"timestamp": "2026-02-06T23:10:26.527254+00:00", "epoch": 13, "train_loss": 0.4733, "train_acc": 0.7896}
+{"timestamp": "2026-02-06T23:10:26.533406+00:00", "epoch": 14, "train_loss": 0.4735, "train_acc": 0.7798}
+{"timestamp": "2026-02-06T23:10:26.539808+00:00", "epoch": 15, "train_loss": 0.4651, "train_acc": 0.784}
+{"timestamp": "2026-02-06T23:10:26.546104+00:00", "epoch": 16, "train_loss": 0.4644, "train_acc": 0.7896}
+{"timestamp": "2026-02-06T23:10:26.552776+00:00", "epoch": 17, "train_loss": 0.4627, "train_acc": 0.8065}
+{"timestamp": "2026-02-06T23:10:26.558637+00:00", "epoch": 18, "train_loss": 0.4562, "train_acc": 0.7924}
+{"timestamp": "2026-02-06T23:10:26.564177+00:00", "epoch": 19, "train_loss": 0.4594, "train_acc": 0.7966}
+{"timestamp": "2026-02-06T23:10:26.569666+00:00", "epoch": 20, "train_loss": 0.4423, "train_acc": 0.805}
+{"timestamp": "2026-02-06T23:10:26.575419+00:00", "epoch": 21, "train_loss": 0.4425, "train_acc": 0.8079}
+{"timestamp": "2026-02-06T23:10:26.581076+00:00", "epoch": 22, "train_loss": 0.4495, "train_acc": 0.7994}
+{"timestamp": "2026-02-06T23:10:26.586752+00:00", "epoch": 23, "train_loss": 0.4708, "train_acc": 0.7854}
+{"timestamp": "2026-02-06T23:10:26.592309+00:00", "epoch": 24, "train_loss": 0.4546, "train_acc": 0.798}
+{"timestamp": "2026-02-06T23:10:26.597961+00:00", "epoch": 25, "train_loss": 0.4435, "train_acc": 0.7966}
+{"timestamp": "2026-02-06T23:10:26.603607+00:00", "epoch": 26, "train_loss": 0.4589, "train_acc": 0.791}
+{"timestamp": "2026-02-06T23:10:26.609556+00:00", "epoch": 27, "train_loss": 0.4579, "train_acc": 0.7994}
+{"timestamp": "2026-02-06T23:10:26.615738+00:00", "epoch": 28, "train_loss": 0.4513, "train_acc": 0.7896}
+{"timestamp": "2026-02-06T23:10:26.624088+00:00", "epoch": 29, "train_loss": 0.4496, "train_acc": 0.8135}
+{"timestamp": "2026-02-06T23:10:26.631214+00:00", "epoch": 30, "train_loss": 0.4502, "train_acc": 0.7994}
+{"timestamp": "2026-02-06T23:10:26.638241+00:00", "epoch": 31, "train_loss": 0.4327, "train_acc": 0.8135}
+{"timestamp": "2026-02-06T23:10:26.644716+00:00", "epoch": 32, "train_loss": 0.4462, "train_acc": 0.8079}
+{"timestamp": "2026-02-06T23:10:26.651396+00:00", "epoch": 33, "train_loss": 0.4497, "train_acc": 0.8008}
+{"timestamp": "2026-02-06T23:10:26.658347+00:00", "epoch": 34, "train_loss": 0.4423, "train_acc": 0.8093}
+{"timestamp": "2026-02-06T23:10:26.664544+00:00", "epoch": 35, "train_loss": 0.448, "train_acc": 0.798}
+{"timestamp": "2026-02-06T23:10:26.672042+00:00", "epoch": 36, "train_loss": 0.4403, "train_acc": 0.8205}
+{"timestamp": "2026-02-06T23:10:26.681835+00:00", "epoch": 37, "train_loss": 0.4617, "train_acc": 0.7896}
+{"timestamp": "2026-02-06T23:10:26.689417+00:00", "epoch": 38, "train_loss": 0.4462, "train_acc": 0.8065}
+{"timestamp": "2026-02-06T23:10:26.731430+00:00", "epoch": 39, "train_loss": 0.4287, "train_acc": 0.8107}
+{"timestamp": "2026-02-06T23:10:26.757817+00:00", "epoch": 40, "train_loss": 0.4318, "train_acc": 0.8233}

@@ -1,0 +1,27 @@
+=== Euro FX Pipeline Summary ===
+
+Majors (recent):
+csvbase_row_id,date,currency,rate
+230917,2021-01-04,CHF,1.081100
+230923,2021-01-04,GBP,0.901600
+230931,2021-01-04,JPY,126.620000
+230952,2021-01-04,USD,1.229600
+...
+
+Monthly averages (2024, first 5):
+month,currency,avg_rate
+2024-01,AUD,1.642182
+2024-01,BGN,1.955800
+2024-01,BRL,5.356873
+2024-01,CAD,1.463100
+2024-01,CHF,0.936823
+...
+
+Extremes (first 5):
+currency,min_rate,max_rate,first_date,last_date
+AUD,1.1639,2.0735,1999-01-04,2024-06-14
+BGN,0,1.962,1999-01-04,2024-06-14
+BRL,0,6.9553,1999-01-04,2024-06-14
+CAD,1.2139,1.8123,1999-01-04,2024-06-14
+CHF,0.926,1.6803,1999-01-04,2024-06-14
+...

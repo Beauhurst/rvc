@@ -106,7 +106,7 @@ steps:
 }
 
 #[test]
-fn e2e_cli_run_sequential_flag() {
+fn e2e_cli_run_no_parallel_flag() {
     let td = TempDir::new().expect("temp dir");
     let root = td.path();
 
@@ -128,9 +128,188 @@ steps:
 "#;
     write_file(root, "rvc.yaml", yaml);
 
-    let (ok, out) = run_rvc(root, &["run", "--sequential"]);
-    assert!(ok, "run --sequential failed:\n{out}");
+    let (ok, out) = run_rvc(root, &["run", "--no-parallel"]);
+    assert!(ok, "run --no-parallel failed:\n{out}");
 
     assert!(root.join("out/one.txt").exists());
     assert!(root.join("out/two.txt").exists());
+}
+
+/// Parse a timestamp file written by our test steps (float seconds).
+fn read_timestamp(root: &Path, file: &str) -> f64 {
+    let content = fs::read_to_string(root.join(file))
+        .unwrap_or_else(|e| panic!("read {file}: {e}"));
+    content.trim().parse::<f64>()
+        .unwrap_or_else(|e| panic!("parse {file} ({:?}): {e}", content.trim()))
+}
+
+/// Check whether two time ranges [s1,e1] and [s2,e2] overlap.
+fn ranges_overlap(s1: f64, e1: f64, s2: f64, e2: f64) -> bool {
+    s1 < e2 && s2 < e1
+}
+
+#[test]
+fn e2e_parallel_steps_overlap() {
+    // Two independent steps (same DAG level) should run concurrently by default.
+    // Each records start/end timestamps with a sleep in between. If they ran in
+    // parallel their time ranges will overlap.
+    let td = TempDir::new().expect("temp dir");
+    let root = td.path();
+
+    let yaml = r#"
+steps:
+  a:
+    cmd: |
+      mkdir -p out
+      python3 -c "import time; print(time.time())" > out/a_start
+      sleep 0.5
+      python3 -c "import time; print(time.time())" > out/a_end
+      echo a > out/a.txt
+    outputs:
+      A_OUT: out/a.txt
+
+  b:
+    cmd: |
+      mkdir -p out
+      python3 -c "import time; print(time.time())" > out/b_start
+      sleep 0.5
+      python3 -c "import time; print(time.time())" > out/b_end
+      echo b > out/b.txt
+    outputs:
+      B_OUT: out/b.txt
+"#;
+    write_file(root, "rvc.yaml", yaml);
+
+    let (ok, out) = run_rvc(root, &["run"]);
+    assert!(ok, "run failed:\n{out}");
+
+    let a_start = read_timestamp(root, "out/a_start");
+    let a_end   = read_timestamp(root, "out/a_end");
+    let b_start = read_timestamp(root, "out/b_start");
+    let b_end   = read_timestamp(root, "out/b_end");
+
+    assert!(
+        ranges_overlap(a_start, a_end, b_start, b_end),
+        "steps a and b should overlap (parallel), but didn't:\n  \
+         a=[{a_start}..{a_end}], b=[{b_start}..{b_end}]"
+    );
+}
+
+#[test]
+fn e2e_sequential_step_does_not_overlap() {
+    // Three independent steps at the same level: a, b (sequential), c.
+    // a and c may run in parallel, but b must NOT overlap with either.
+    let td = TempDir::new().expect("temp dir");
+    let root = td.path();
+
+    let yaml = r#"
+steps:
+  a:
+    cmd: |
+      mkdir -p out
+      python3 -c "import time; print(time.time())" > out/a_start
+      sleep 0.5
+      python3 -c "import time; print(time.time())" > out/a_end
+      echo a > out/a.txt
+    outputs:
+      A_OUT: out/a.txt
+
+  b:
+    cmd: |
+      mkdir -p out
+      python3 -c "import time; print(time.time())" > out/b_start
+      sleep 0.5
+      python3 -c "import time; print(time.time())" > out/b_end
+      echo b > out/b.txt
+    outputs:
+      B_OUT: out/b.txt
+    sequential: true
+
+  c:
+    cmd: |
+      mkdir -p out
+      python3 -c "import time; print(time.time())" > out/c_start
+      sleep 0.5
+      python3 -c "import time; print(time.time())" > out/c_end
+      echo c > out/c.txt
+    outputs:
+      C_OUT: out/c.txt
+"#;
+    write_file(root, "rvc.yaml", yaml);
+
+    let (ok, out) = run_rvc(root, &["run"]);
+    assert!(ok, "run failed:\n{out}");
+
+    let a_start = read_timestamp(root, "out/a_start");
+    let a_end   = read_timestamp(root, "out/a_end");
+    let b_start = read_timestamp(root, "out/b_start");
+    let b_end   = read_timestamp(root, "out/b_end");
+    let c_start = read_timestamp(root, "out/c_start");
+    let c_end   = read_timestamp(root, "out/c_end");
+
+    // b (sequential) must not overlap with a
+    assert!(
+        !ranges_overlap(a_start, a_end, b_start, b_end),
+        "sequential step b should NOT overlap with a:\n  \
+         a=[{a_start}..{a_end}], b=[{b_start}..{b_end}]"
+    );
+
+    // b (sequential) must not overlap with c
+    assert!(
+        !ranges_overlap(c_start, c_end, b_start, b_end),
+        "sequential step b should NOT overlap with c:\n  \
+         b=[{b_start}..{b_end}], c=[{c_start}..{c_end}]"
+    );
+
+    // a and c (both non-sequential) should overlap (parallel)
+    assert!(
+        ranges_overlap(a_start, a_end, c_start, c_end),
+        "steps a and c should overlap (parallel), but didn't:\n  \
+         a=[{a_start}..{a_end}], c=[{c_start}..{c_end}]"
+    );
+}
+
+#[test]
+fn e2e_no_parallel_flag_prevents_overlap() {
+    // With --no-parallel, even non-sequential steps must not overlap.
+    let td = TempDir::new().expect("temp dir");
+    let root = td.path();
+
+    let yaml = r#"
+steps:
+  a:
+    cmd: |
+      mkdir -p out
+      python3 -c "import time; print(time.time())" > out/a_start
+      sleep 0.5
+      python3 -c "import time; print(time.time())" > out/a_end
+      echo a > out/a.txt
+    outputs:
+      A_OUT: out/a.txt
+
+  b:
+    cmd: |
+      mkdir -p out
+      python3 -c "import time; print(time.time())" > out/b_start
+      sleep 0.5
+      python3 -c "import time; print(time.time())" > out/b_end
+      echo b > out/b.txt
+    outputs:
+      B_OUT: out/b.txt
+"#;
+    write_file(root, "rvc.yaml", yaml);
+
+    let (ok, out) = run_rvc(root, &["run", "--no-parallel"]);
+    assert!(ok, "run --no-parallel failed:\n{out}");
+
+    let a_start = read_timestamp(root, "out/a_start");
+    let a_end   = read_timestamp(root, "out/a_end");
+    let b_start = read_timestamp(root, "out/b_start");
+    let b_end   = read_timestamp(root, "out/b_end");
+
+    assert!(
+        !ranges_overlap(a_start, a_end, b_start, b_end),
+        "with --no-parallel, a and b should NOT overlap:\n  \
+         a=[{a_start}..{a_end}], b=[{b_start}..{b_end}]"
+    );
 }

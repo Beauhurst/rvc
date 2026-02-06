@@ -16,6 +16,13 @@ This repo contains the RVC CLI for managing data pipeline steps, their dependenc
 - Default to end-to-end tests that validate behaviour through the CLI.
 - Avoid unit tests that mirror internal implementation details unless necessary.
 - When adding tests, prioritize coverage of real-world workflows.
+- Tests live in `tests/` and must be self-contained: generate any data they need locally, never fetch from the network or depend on external services.
+
+## Examples
+
+- Standalone example pipelines live in `example/` (e.g. `example/basic/`, `example/titanic/`).
+- Examples are independent of the rvc source code and test suite. They are illustrative, meant to be run manually by users.
+- Do not add test-only pipelines to `example/`. Tests that need a pipeline should build it in a temp dir inside `tests/`.
 
 ## Workflow
 

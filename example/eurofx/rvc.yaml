@@ -1,0 +1,105 @@
+vars:
+  DATA_URL: https://csvbase.com/table-munger/eurofxref-hist.csv
+  DATA_DIR: data
+  OUT_DIR: out
+
+steps:
+  # Download the full dataset — runs once, cached.
+  download:
+    cmd: |
+      mkdir -p ${DATA_DIR}
+      curl -sL "${DATA_URL}" -o "$RAW"
+    outputs:
+      RAW: ${DATA_DIR}/eurofxref-hist.csv
+
+  # --- Three parallel filter steps (same level, no deps on each other) ---
+
+  # Filter to major currencies (USD, GBP, JPY, CHF) for the last 5 years.
+  filter_majors:
+    cmd: |
+      mkdir -p ${OUT_DIR}
+      head -1 "$RAW" > "$MAJORS"
+      awk -F, '$3 ~ /^(USD|GBP|JPY|CHF)$/ && $2 >= "2021-01-01"' "$RAW" >> "$MAJORS"
+      wc -l < "$MAJORS" | xargs printf '{"rows": %s}\n' > "$MAJORS_METRIC"
+    inputs:
+      RAW: ${DATA_DIR}/eurofxref-hist.csv
+    outputs:
+      MAJORS: ${OUT_DIR}/majors.csv
+    metrics:
+      MAJORS_METRIC: ${OUT_DIR}/majors_metric.json
+
+  # Compute monthly averages per currency for 2024.
+  monthly_avg:
+    cmd: |
+      mkdir -p ${OUT_DIR}
+      echo "month,currency,avg_rate" > "$MONTHLY"
+      awk -F, '
+        NR > 1 && $2 >= "2024-01-01" && $2 < "2025-01-01" && $4 != "" {
+          month = substr($2, 1, 7)
+          key = month "," $3
+          sum[key] += $4
+          cnt[key]++
+        }
+        END {
+          for (k in sum) printf "%s,%.6f\n", k, sum[k]/cnt[k]
+        }
+      ' "$RAW" | sort >> "$MONTHLY"
+      wc -l < "$MONTHLY" | xargs printf '{"rows": %s}\n' > "$MONTHLY_METRIC"
+    inputs:
+      RAW: ${DATA_DIR}/eurofxref-hist.csv
+    outputs:
+      MONTHLY: ${OUT_DIR}/monthly_avg_2024.csv
+    metrics:
+      MONTHLY_METRIC: ${OUT_DIR}/monthly_metric.json
+
+  # Find the min/max rate per currency across the entire history.
+  extremes:
+    cmd: |
+      mkdir -p ${OUT_DIR}
+      echo "currency,min_rate,max_rate,first_date,last_date" > "$EXTREMES"
+      awk -F, '
+        NR > 1 && $4 != "" {
+          c = $3; r = $4 + 0
+          if (!(c in min_r) || r < min_r[c]) min_r[c] = r
+          if (!(c in max_r) || r > max_r[c]) max_r[c] = r
+          if (!(c in first_d)) first_d[c] = $2
+          last_d[c] = $2
+        }
+        END {
+          for (c in min_r)
+            printf "%s,%s,%s,%s,%s\n", c, min_r[c], max_r[c], first_d[c], last_d[c]
+        }
+      ' "$RAW" | sort >> "$EXTREMES"
+      wc -l < "$EXTREMES" | xargs printf '{"currencies": %s}\n' > "$EXTREMES_METRIC"
+    inputs:
+      RAW: ${DATA_DIR}/eurofxref-hist.csv
+    outputs:
+      EXTREMES: ${OUT_DIR}/extremes.csv
+    metrics:
+      EXTREMES_METRIC: ${OUT_DIR}/extremes_metric.json
+
+  # --- Summary step: depends on all three filters ---
+  summary:
+    cmd: |
+      mkdir -p ${OUT_DIR}
+      echo "=== Euro FX Pipeline Summary ===" > "$REPORT"
+      echo "" >> "$REPORT"
+      echo "Majors (recent):" >> "$REPORT"
+      head -5 "$MAJORS" >> "$REPORT"
+      echo "..." >> "$REPORT"
+      echo "" >> "$REPORT"
+      echo "Monthly averages (2024, first 5):" >> "$REPORT"
+      head -6 "$MONTHLY" >> "$REPORT"
+      echo "..." >> "$REPORT"
+      echo "" >> "$REPORT"
+      echo "Extremes (first 5):" >> "$REPORT"
+      head -6 "$EXTREMES" >> "$REPORT"
+      echo "..." >> "$REPORT"
+    inputs:
+      MAJORS: ${OUT_DIR}/majors.csv
+      MONTHLY: ${OUT_DIR}/monthly_avg_2024.csv
+      EXTREMES: ${OUT_DIR}/extremes.csv
+    outputs:
+      REPORT:
+        path: ${OUT_DIR}/summary.txt
+        persist: true

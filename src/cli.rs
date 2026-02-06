@@ -32,9 +32,9 @@ pub enum Commands {
         #[arg(short, long)]
         force: bool,
 
-        /// Run steps sequentially (disable parallelism)
-        #[arg(short, long)]
-        sequential: bool,
+        /// Disable parallel execution (run all steps one at a time)
+        #[arg(long)]
+        no_parallel: bool,
     },
 
     /// Show pipeline status

@@ -348,6 +348,7 @@ mod tests {
                 metrics: IndexMap::new(),
                 frozen: false,
                 always_changed: false,
+                sequential: false,
             },
         );
 
@@ -374,6 +375,7 @@ mod tests {
                 metrics: IndexMap::new(),
                 frozen: false,
                 always_changed: false,
+                sequential: false,
             },
         );
 
@@ -400,6 +402,7 @@ mod tests {
                 metrics: IndexMap::new(),
                 frozen: false,
                 always_changed: false,
+                sequential: false,
             },
         );
 

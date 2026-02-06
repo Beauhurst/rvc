@@ -8,6 +8,8 @@ vars:
   paths:
     data:
       TITANIC: ${data_dir}/titanic.csv
+      TRAIN: ${data_dir}/train.csv
+      VAL: ${data_dir}/val.csv
     outputs:
       REPORT: ${out_dir}/report.txt
       STATS: ${out_dir}/metrics.json
@@ -15,8 +17,10 @@ vars:
       AGE_HIST_JSON: ${out_dir}/age_hist.json
     train:
       MODEL: ${model_dir}/survival_net.pt
+      PREPROCESS: ${model_dir}/preprocess.json
       TRAINING_LOG: ${out_dir}/training_log.json
       FINAL_METRICS: ${out_dir}/train_metrics.json
+      EVAL_METRICS: ${out_dir}/eval_metrics.json
 
 steps:
   download:
@@ -41,6 +45,19 @@ steps:
       AGE_SURVIVAL: ${paths.outputs.AGE_SURVIVAL}
       AGE_HIST_JSON: ${paths.outputs.AGE_HIST_JSON}
 
+  split:
+    cmd: uv run split.py
+    deps:
+      - split.py
+    params:
+      VAL_RATIO: 0.2
+      SPLIT_SEED: 42
+    inputs:
+      TITANIC: ${paths.data.TITANIC}
+    outputs:
+      TRAIN: ${paths.data.TRAIN}
+      VAL: ${paths.data.VAL}
+
   train:
     cmd: uv run train.py
     deps:
@@ -51,9 +68,21 @@ steps:
       HIDDEN_SIZE: 32
       BATCH_SIZE: 32
     inputs:
-      TITANIC: ${paths.data.TITANIC}
+      TRAIN: ${paths.data.TRAIN}
     outputs:
       MODEL: ${paths.train.MODEL}
+      PREPROCESS: ${paths.train.PREPROCESS}
     metrics:
       TRAINING_LOG: ${paths.train.TRAINING_LOG}
       FINAL_METRICS: ${paths.train.FINAL_METRICS}
+
+  evaluate:
+    cmd: uv run evaluate.py
+    deps:
+      - evaluate.py
+    inputs:
+      VAL: ${paths.data.VAL}
+      MODEL: ${paths.train.MODEL}
+      PREPROCESS: ${paths.train.PREPROCESS}
+    metrics:
+      EVAL_METRICS: ${paths.train.EVAL_METRICS}

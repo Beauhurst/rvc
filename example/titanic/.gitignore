@@ -1,5 +1,8 @@
 # BEGIN RVC managed
 /.rvc
 /data/titanic.csv
+/data/train.csv
+/data/val.csv
+/models/preprocess.json
 /models/survival_net.pt
 # END RVC managed
