@@ -345,6 +345,7 @@ mod tests {
                     m
                 },
                 params: IndexMap::new(),
+                metrics: IndexMap::new(),
                 frozen: false,
                 always_changed: false,
             },
@@ -370,6 +371,7 @@ mod tests {
                     m
                 },
                 params: IndexMap::new(),
+                metrics: IndexMap::new(),
                 frozen: false,
                 always_changed: false,
             },
@@ -395,6 +397,7 @@ mod tests {
                     m
                 },
                 params: IndexMap::new(),
+                metrics: IndexMap::new(),
                 frozen: false,
                 always_changed: false,
             },

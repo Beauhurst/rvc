@@ -1,8 +1,8 @@
-Words:       32
+Words: 32
 Files in split dir:       30
 Sample values:
   a: 78
   another-line: -27
-  another: 87
+  another: -27
   be: -100
   by: 93

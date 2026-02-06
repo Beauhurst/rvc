@@ -268,6 +268,7 @@ impl Step {
         let mut inputs: IndexMap<String, FileLock> = IndexMap::new();
         let mut deps: IndexMap<String, FileLock> = IndexMap::new();
         let mut outputs: IndexMap<String, FileLock> = IndexMap::new();
+        let mut metrics: IndexMap<String, FileLock> = IndexMap::new();
 
         for (name, path) in &self.config.inputs {
             let file_path = wdir.join(path);
@@ -299,12 +300,26 @@ impl Step {
             }
         }
 
+        // Capture metric file hashes
+        for (name, metric_config) in &self.config.metrics {
+            let file_path = wdir.join(metric_config.path());
+            if file_path.exists() {
+                let hash = hash_path(&file_path, algorithm)?;
+                let size = get_path_size(&file_path).ok();
+                metrics.insert(
+                    name.clone(),
+                    FileLock::new(metric_config.path().to_string(), hash, size),
+                );
+            }
+        }
+
         Ok(StepLock {
             cmd: self.config.cmd.clone(),
             inputs,
             deps,
             outputs,
             params: self.config.params.clone(),
+            metrics,
         })
     }
 

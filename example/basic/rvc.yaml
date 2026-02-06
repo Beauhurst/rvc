@@ -13,6 +13,10 @@ vars:
       SPLIT: ${data_dir}/split
     reports:
       REPORT: ${reports_dir}/report.txt
+    metrics:
+      STATS: ${reports_dir}/metrics.json
+      RANDOM_STATS: ${reports_dir}/r_stats.csv
+      RANDOM_STATS_JSON: ${reports_dir}/r_stats.json
 
   params:
     MIN_NUM: -100
@@ -27,7 +31,7 @@ steps:
       PREPARED: ${paths.data.PREPARED}
 
   process:
-    cmd: wc -w < $PREPARED > $WORD_COUNT
+    cmd: wc -w < $PREPARED | tr -d ' ' > $WORD_COUNT
     inputs:
       PREPARED: ${paths.data.PREPARED}
     outputs:
@@ -37,14 +41,17 @@ steps:
     cmd: python3 generate_random_numbers.py
     deps:
       - generate_random_numbers.py
+    params:
+      MIN_NUM: ${params.MIN_NUM}
+      MAX_NUM: ${params.MAX_NUM}
     inputs:
       PREPARED: ${paths.data.PREPARED}
       SEED: ${paths.data.WORD_COUNT}
     outputs:
       RANDOM_NUMBERS: ${paths.data.RANDOM_NUMBERS}
-    params:
-      MIN_NUM: ${params.MIN_NUM}
-      MAX_NUM: ${params.MAX_NUM}
+    metrics:
+      RANDOM_STATS: ${paths.metrics.RANDOM_STATS}
+      RANDOM_STATS_JSON: ${paths.metrics.RANDOM_STATS_JSON}
 
   split:
     cmd: |
@@ -74,10 +81,18 @@ steps:
           echo "  $(basename $f .txt): $(cat $f)"
         done
       } > $REPORT
+
+      # Export metrics as JSON
+      word_count=$(cat $WORD_COUNT)
+      file_count=$(ls $SPLIT_DIR | wc -l | tr -d ' ')
+      first_name=$(ls $SPLIT_DIR | head -n 1)
+      echo "{\"word_count\": $word_count, \"files\":{\"count\": $file_count, \"first_name\": \"$first_name\"}}" > $STATS
     inputs:
       WORD_COUNT: ${paths.data.WORD_COUNT}
       SPLIT_DIR: ${paths.data.SPLIT}
     outputs:
       REPORT:
         path: ${paths.reports.REPORT}
-        persist: True
+        persist: true
+    metrics:
+      STATS: ${paths.metrics.STATS}

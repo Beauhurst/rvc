@@ -90,6 +90,24 @@ impl OutputConfig {
     }
 }
 
+/// Metric configuration — just a path to the metric file.
+/// Format is auto-detected from content (JSON, YAML, CSV, or plain text).
+///
+/// Example: `ACCURACY: metrics/accuracy.json`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct MetricConfig(String);
+
+impl MetricConfig {
+    pub fn path(&self) -> &str {
+        &self.0
+    }
+
+    pub fn set_path(&mut self, new_path: String) {
+        self.0 = new_path;
+    }
+}
+
 /// Configuration for a single pipeline step
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StepConfig {
@@ -120,6 +138,12 @@ pub struct StepConfig {
     #[serde(default)]
     pub params: IndexMap<String, String>,
 
+    /// Metrics exported by this step (not cached)
+    /// Short: `ACCURACY: metrics/acc.json` (flat)
+    /// Long: `LOSS: { path: metrics/loss.csv, kind: timeseries }`
+    #[serde(default)]
+    pub metrics: IndexMap<String, MetricConfig>,
+
     /// If true, step is skipped during run
     #[serde(default)]
     pub frozen: bool,
@@ -145,7 +169,7 @@ impl StepConfig {
         self.outputs.values().map(|o| o.path()).collect()
     }
 
-    /// Get environment variables for this step (inputs + outputs + params)
+    /// Get environment variables for this step (inputs + outputs + params + metrics)
     pub fn env_vars(&self) -> IndexMap<String, String> {
         let mut env = IndexMap::new();
         for (name, path) in &self.inputs {
@@ -156,6 +180,9 @@ impl StepConfig {
         }
         for (name, value) in &self.params {
             env.insert(name.clone(), value.clone());
+        }
+        for (name, metric) in &self.metrics {
+            env.insert(name.clone(), metric.path().to_string());
         }
         env
     }
@@ -290,6 +317,12 @@ impl RvcConfig {
             for output in step.outputs.values_mut() {
                 let new_path = substitute_vars(output.path(), &self.flat_vars);
                 output.set_path(new_path);
+            }
+
+            // Substitute in metric paths
+            for metric in step.metrics.values_mut() {
+                let new_path = substitute_vars(metric.path(), &self.flat_vars);
+                metric.set_path(new_path);
             }
 
             // Substitute in params
@@ -527,6 +560,17 @@ steps:
 }
 
 impl RvcConfig {
+    /// Load config from a string
+    pub fn from_str(content: &str, path: &str) -> Result<Self> {
+        let mut config: RvcConfig =
+            serde_yaml::from_str(content).map_err(|e| RvcError::YamlParse {
+                path: path.to_string(),
+                source: e,
+            })?;
+        config.apply_vars();
+        Ok(config)
+    }
+
     /// Load config from a string (for testing)
     #[cfg(test)]
     fn load_from_str(content: &str) -> Result<Self> {

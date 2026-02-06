@@ -1,5 +1,6 @@
 use crate::error::{Result, RvcError};
 use crate::hash::HashAlgorithm;
+
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -40,6 +41,10 @@ pub struct StepLock {
 
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub params: IndexMap<String, String>,
+
+    /// Metric file hashes from the last run (name -> FileLock)
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub metrics: IndexMap<String, FileLock>,
 }
 
 /// Locked state for a single file (input or output)
@@ -184,6 +189,7 @@ steps:
                     m.insert("MODE".to_string(), "fast".to_string());
                     m
                 },
+                metrics: IndexMap::new(),
             },
         );
 

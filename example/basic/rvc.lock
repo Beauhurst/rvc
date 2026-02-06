@@ -1,0 +1,117 @@
+version: ''
+algorithm: blake2b
+steps:
+  prepare:
+    cmd: cat $RAW | tr 'a-z' 'A-Z' > $PREPARED
+    inputs:
+      RAW:
+        path: data/raw.txt
+        hash: a810b440877a00a65d342b7334ebb15af90393f92e2fd37a51bd18989a15284f26efe63e3374f5cd7325a2a683e15a0777a4a338fb9af7b1c7fef61aab44664c
+        size: 185
+    outputs:
+      PREPARED:
+        path: data/prepared.txt
+        hash: ea2be28807aad66c33713609bc69a741003271b1de92257d661ff9a9b86801807dcd4efcba97dbe21a022b9ce12f4d84188cc11d969ff4c65e62d2ca2a280083
+        size: 185
+  process:
+    cmd: wc -w < $PREPARED | tr -d ' ' > $WORD_COUNT
+    inputs:
+      PREPARED:
+        path: data/prepared.txt
+        hash: ea2be28807aad66c33713609bc69a741003271b1de92257d661ff9a9b86801807dcd4efcba97dbe21a022b9ce12f4d84188cc11d969ff4c65e62d2ca2a280083
+        size: 185
+    outputs:
+      WORD_COUNT:
+        path: data/word_count.txt
+        hash: 45f3ea4986a8d3b68b57a9fab6abf5d05c906757207b5c45e891df9bd9e76f00cf13eb1bb547e579544b4e716c2fefc57c2e81d7912dfa276dc87b30096f0f4c
+        size: 3
+  generate_random_numbers:
+    cmd: python3 generate_random_numbers.py
+    inputs:
+      PREPARED:
+        path: data/prepared.txt
+        hash: ea2be28807aad66c33713609bc69a741003271b1de92257d661ff9a9b86801807dcd4efcba97dbe21a022b9ce12f4d84188cc11d969ff4c65e62d2ca2a280083
+        size: 185
+      SEED:
+        path: data/word_count.txt
+        hash: 45f3ea4986a8d3b68b57a9fab6abf5d05c906757207b5c45e891df9bd9e76f00cf13eb1bb547e579544b4e716c2fefc57c2e81d7912dfa276dc87b30096f0f4c
+        size: 3
+    deps:
+      generate_random_numbers.py:
+        path: generate_random_numbers.py
+        hash: 2cbcec10d0486ba3ba52768e1fb253ff5b18485e808dfb05ad19972c67982f0ce47251884d3e8d0999dc835fa84ff1110664a6135215854e7539faa092caede4
+        size: 1291
+    outputs:
+      RANDOM_NUMBERS:
+        path: data/random.txt
+        hash: c677346342d4c27888dbd8d23b794d8d4d748897da90c35a2792e0c21d8f45797886ea23804ef952cb37a572cc36a7d03d5729d83252f5d774919940391346e3
+        size: 332
+    params:
+      MIN_NUM: '-100'
+      MAX_NUM: '100'
+    metrics:
+      RANDOM_STATS:
+        path: out/r_stats.csv
+        hash: 3125f95811af7471b440c39ab9eb2739884a10a99792f0526fed14eee0cf077b071fb1cb0ef9fc1f0aedbd63fb89f5afbbd63e60638d08b5448122858dd5d134
+        size: 1142
+      RANDOM_STATS_JSON:
+        path: out/r_stats.json
+        hash: 994a5f5411ff2978c0d15d90e820b8542efc313b08e08a406258ac2e9883185af48fd8ba95d4213f3f110a4c1e9440c8ae3396c8af9eed491805e2fb9c6b0939
+        size: 2360
+  split:
+    cmd: |
+      #!/bin/bash
+      # Split each line of the random numbers file into a separate file
+      # inside the output directory, named by the word.
+
+      mkdir -p "$SPLIT_DIR"
+
+      while IFS=': ' read -r word number; do
+          [ -z "$word" ] && continue
+          echo "$number" > "$SPLIT_DIR/$(echo "$word" | tr '[:upper:]' '[:lower:]').txt"
+      done < "$RANDOM_NUMBERS"
+    inputs:
+      RANDOM_NUMBERS:
+        path: data/random.txt
+        hash: c677346342d4c27888dbd8d23b794d8d4d748897da90c35a2792e0c21d8f45797886ea23804ef952cb37a572cc36a7d03d5729d83252f5d774919940391346e3
+        size: 332
+    outputs:
+      SPLIT_DIR:
+        path: data/split
+        hash: 9aadce0bd57fea6ee0633e1fcd05dda4e2a65d64f0682e037e4f994571c41d378031f57c59773bf3ae8f11866ea16a98e15c74626a2c70e11c68597d04532ca4
+        size: 108
+  report:
+    cmd: |
+      {
+        echo "Words: $(cat $WORD_COUNT)"
+        echo "Files in split dir: $(ls $SPLIT_DIR | wc -l)"
+        echo "Sample values:"
+        for f in $(ls $SPLIT_DIR/*.txt | head -5); do
+          echo "  $(basename $f .txt): $(cat $f)"
+        done
+      } > $REPORT
+
+      # Export metrics as JSON
+      word_count=$(cat $WORD_COUNT)
+      file_count=$(ls $SPLIT_DIR | wc -l | tr -d ' ')
+      first_name=$(ls $SPLIT_DIR | head -n 1)
+      echo "{\"word_count\": $word_count, \"files\":{\"count\": $file_count, \"first_name\": \"$first_name\"}}" > $STATS
+    inputs:
+      WORD_COUNT:
+        path: data/word_count.txt
+        hash: 45f3ea4986a8d3b68b57a9fab6abf5d05c906757207b5c45e891df9bd9e76f00cf13eb1bb547e579544b4e716c2fefc57c2e81d7912dfa276dc87b30096f0f4c
+        size: 3
+      SPLIT_DIR:
+        path: data/split
+        hash: 9aadce0bd57fea6ee0633e1fcd05dda4e2a65d64f0682e037e4f994571c41d378031f57c59773bf3ae8f11866ea16a98e15c74626a2c70e11c68597d04532ca4
+        size: 108
+    outputs:
+      REPORT:
+        path: out/report.txt
+        hash: 5615431d1f7a8dce21c43e0e1ac5dcc02c1e73d9bd091ef62adbac5d85a560c07293ee4ff9994a95d814b2def55bc7e3a3ef3683a7ecd8b5ebef53271b33a18a
+        size: 117
+    metrics:
+      STATS:
+        path: out/metrics.json
+        hash: 2e3f1002bc55c54d7420bb34eb7b855b487eab8363909edba97d3d19a37acd0de2a1a279e97555283ad586e20a3c3f8072f795a37802838fb2427d6ff78fa403
+        size: 65

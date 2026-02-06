@@ -1,0 +1,73 @@
+version: ''
+algorithm: blake2b
+steps:
+  download:
+    cmd: curl -L -o $TITANIC https://csvbase.com/lyuehh/titanic
+    outputs:
+      TITANIC:
+        path: data/titanic.csv
+        hash: 1aa8163c1da7c4927abf5cd33a7d9c4afeca870ca41cb01334fe2bfda2d1a0f6e0b4005ccd41bd6f48c1f3b2811a5a94a0f14a656aad7dbf5e3320c3e5bc5ccd
+        size: 73318
+  analyze:
+    cmd: uv run analyze.py
+    inputs:
+      TITANIC:
+        path: data/titanic.csv
+        hash: 1aa8163c1da7c4927abf5cd33a7d9c4afeca870ca41cb01334fe2bfda2d1a0f6e0b4005ccd41bd6f48c1f3b2811a5a94a0f14a656aad7dbf5e3320c3e5bc5ccd
+        size: 73318
+    deps:
+      analyze.py:
+        path: analyze.py
+        hash: fc48980adfc7cc6e3267d9a583cbea77f06920a81680db14a5359a7823065b408f1878ecdefb33f8c21e7c74294001b723926844c2e049a50928b2a362bc359c
+        size: 2261
+    outputs:
+      REPORT:
+        path: out/report.txt
+        hash: 44a85ab76f667b77c5fa43349ac6a5a2fb9a64a848800135ae83187c161161bcbf527119b4316144ff06e0b6f6ee57cbeb2574f2762326e05243b91d5ceec6b6
+        size: 81
+    params:
+      AGE_BIN: '10'
+    metrics:
+      STATS:
+        path: out/metrics.json
+        hash: d18bf2dcfd0e8ab3eae84ebe661d4c3bb898392e3ae7dba4004904d4e8cf7264034be169268887dba851eaddd214b733e127a48a877f303645d9e2e6411e5393
+        size: 87
+      AGE_SURVIVAL:
+        path: out/age_survival.csv
+        hash: 13b8d2a299535627a8d4b6aae3c343a319688f583fca0caa2e6cfb663866c615390e4d75ce648bd8481d150046d0f8ffd4ae9e7f6f1115b13d465f24816ed4e7
+        size: 205
+      AGE_HIST_JSON:
+        path: out/age_hist.json
+        hash: 38ec5453979e00efbdaf26f4117eecd6caec7a158e31b41700a868d288bfb4be37bde06a8c74934a9b28df2840f241599b44a4f42f0b1dda2c124851bb7ed1fb
+        size: 641
+  train:
+    cmd: uv run train.py
+    inputs:
+      TITANIC:
+        path: data/titanic.csv
+        hash: 1aa8163c1da7c4927abf5cd33a7d9c4afeca870ca41cb01334fe2bfda2d1a0f6e0b4005ccd41bd6f48c1f3b2811a5a94a0f14a656aad7dbf5e3320c3e5bc5ccd
+        size: 73318
+    deps:
+      train.py:
+        path: train.py
+        hash: 2570a6e64a2554aa28a5518a1c34f8df7c35baa21a9112ff081b40b5a125baf08b36f95108823fa5dbbc16469aba91b2392b72ad50356b8034e636c3414bf5c2
+        size: 5967
+    outputs:
+      MODEL:
+        path: models/survival_net.pt
+        hash: 0a303f5f19db04b34ad23c042ba218d6613feb71953f3559d8309d48de2341f15b4766ab0363b22cf1693957d1ac34ba2fda8bb98a0f6c38f45aa3f753d55079
+        size: 8465
+    params:
+      EPOCHS: '40'
+      LEARNING_RATE: '0.001'
+      HIDDEN_SIZE: '32'
+      BATCH_SIZE: '32'
+    metrics:
+      TRAINING_LOG:
+        path: out/training_log.json
+        hash: fa996c26c2a888265aae525b804d595672a3c4bbb36242b29dad5ba0c59bdce9de8f2d21377658bef676898c75b4f30792918dbba10f3218feadb54204765e3b
+        size: 5760
+      FINAL_METRICS:
+        path: out/train_metrics.json
+        hash: 807f0272ea73f233940f0251f411e1f59753594fd982933d3508cb1a00048c63470c54fa81ea39d2d4f7804ffc3f1ddca6c8c74d4602557cdd10601126da2ba4
+        size: 156

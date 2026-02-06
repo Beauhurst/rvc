@@ -1,0 +1,59 @@
+settings:
+  algorithm: blake2b
+
+vars:
+  data_dir: data
+  out_dir: out
+  model_dir: models
+  paths:
+    data:
+      TITANIC: ${data_dir}/titanic.csv
+    outputs:
+      REPORT: ${out_dir}/report.txt
+      STATS: ${out_dir}/metrics.json
+      AGE_SURVIVAL: ${out_dir}/age_survival.csv
+      AGE_HIST_JSON: ${out_dir}/age_hist.json
+    train:
+      MODEL: ${model_dir}/survival_net.pt
+      TRAINING_LOG: ${out_dir}/training_log.json
+      FINAL_METRICS: ${out_dir}/train_metrics.json
+
+steps:
+  download:
+    cmd: curl -L -o $TITANIC https://csvbase.com/lyuehh/titanic
+    outputs:
+      TITANIC: ${paths.data.TITANIC}
+
+  analyze:
+    cmd: uv run analyze.py
+    deps:
+      - analyze.py
+    params:
+      AGE_BIN: '10'
+    inputs:
+      TITANIC: ${paths.data.TITANIC}
+    outputs:
+      REPORT:
+        path: ${paths.outputs.REPORT}
+        persist: true
+    metrics:
+      STATS: ${paths.outputs.STATS}
+      AGE_SURVIVAL: ${paths.outputs.AGE_SURVIVAL}
+      AGE_HIST_JSON: ${paths.outputs.AGE_HIST_JSON}
+
+  train:
+    cmd: uv run train.py
+    deps:
+      - train.py
+    params:
+      EPOCHS: 40
+      LEARNING_RATE: 0.001
+      HIDDEN_SIZE: 32
+      BATCH_SIZE: 32
+    inputs:
+      TITANIC: ${paths.data.TITANIC}
+    outputs:
+      MODEL: ${paths.train.MODEL}
+    metrics:
+      TRAINING_LOG: ${paths.train.TRAINING_LOG}
+      FINAL_METRICS: ${paths.train.FINAL_METRICS}

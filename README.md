@@ -1,17 +1,50 @@
 # RVC
 
-RVC is an experimental, vibe-coded reimagining of [DVC](https://dvc.org). DVC is excellent — this project exists to explore what a data pipeline tool might look like if rebuilt from scratch to suit my own preferences and ideas about the experience.
+RVC is an experimental, vibe-coded reimagining of [DVC](https://dvc.org). DVC is excellent — this project exists to explore what a data pipeline tool might look like if rebuilt from scratch with different trade-offs.
 
 This is not production software. It's a playground for trying things out.
 
-## What's different from DVC?
+```sh
+$ rvc status
+download  ✓ up to date
+prepare   ✓ up to date
+analyze   ⚡ deps changed (analyze.py)
 
-A few things I wanted to explore:
+$ rvc run
+▶ analyze
+  ✓ completed in 1.2s
 
-- **Explicit separation of inputs and dependencies.** Inputs are data files — named, cached, and exposed as environment variables. Dependencies are code and config files — hashed for change detection, but not cached or named. DVC treats both the same; I think the distinction matters.
-- **Everything is one YAML file.** No `.dvc` files scattered around. One `rvc.yaml` defines the whole pipeline, parameters and settings.
-- **Named inputs/outputs as environment variables.** Instead of positional references, inputs and outputs get names that become env vars automatically. Your scripts just read `$INPUT_FILE` or `os.environ['MODEL']`.
-- **Built in Rust.** Mostly because I wanted to try it.
+$ rvc metrics analyze
+analyze:STATS
+  rows: 891
+  survived: 342
+  survival_rate: 0.3838
+
+analyze:AGE_HIST (histogram)
+   bin      count   survival_rate
+   0..10    62      0.612903
+   10..20   102     0.401961
+   20..30   220     0.350000
+```
+
+## Why RVC?
+
+- **One YAML file** — no scattered `.dvc` files, everything in `rvc.yaml`
+- **Named I/O as env vars** — inputs/outputs become `$TRAINING_DATA`, `$MODEL`, etc.
+- **Smart caching** — content-addressed storage with reflinks when available
+- **Rich metrics** — flat, timeseries, histograms; JSON/NDJSON/YAML/CSV; diffs across git refs
+- **Parallel execution** — independent steps run concurrently
+- **Fast** — written in Rust, minimal overhead
+
+## Table of Contents
+
+- [Install](#install)
+- [Quick Start](#quick-start)
+- [Commands](#commands)
+- [Configuration](#configuration)
+- [Metrics](#metrics)
+- [Cache](#cache)
+- [Example Project](#example-project)
 
 ## Install
 
@@ -19,252 +52,506 @@ A few things I wanted to explore:
 git clone <repository-url>
 cd rvc
 cargo build --release
-cp target/release/rvc /usr/local/bin/  # optional
+cp target/release/rvc /usr/local/bin/
 ```
 
 Requires Rust 1.70+.
 
-## Quick start
+## Quick Start
 
-Create an `rvc.yaml`:
+Create `rvc.yaml`:
 
 ```yaml
 steps:
-  process:
-    cmd: python process.py
-    inputs:
-      RAW_DATA: data/raw.csv
+  prepare:
+    cmd: python prepare.py
     deps:
-      - process.py
+      - prepare.py
+    inputs:
+      RAW: data/raw.csv
     outputs:
-      PROCESSED: data/processed.csv
+      CLEAN: data/clean.csv
+
+  train:
+    cmd: python train.py
+    deps:
+      - train.py
+    params:
+      EPOCHS: '100'
+    inputs:
+      DATA: data/clean.csv
+    outputs:
+      MODEL: models/model.pkl
+    metrics:
+      STATS: metrics/train.json
 ```
+
+Run it:
 
 ```sh
 rvc status   # see what needs to run
-rvc run      # run it
-rvc status   # should be up to date
+rvc run      # execute the pipeline
+rvc metrics  # view metrics
+```
+
+Your scripts access paths via environment variables:
+
+```python
+import os
+
+data_path = os.environ["DATA"]      # "data/clean.csv"
+model_path = os.environ["MODEL"]    # "models/model.pkl"
+epochs = os.environ["EPOCHS"]       # "100"
 ```
 
 ## Commands
 
 ### `rvc status [STEP...]`
 
-Shows which steps need to run and why.
+Shows pipeline state at a glance:
 
 ```sh
-prepare   ✓ up to date
-train     ⚡ inputs changed (DATA)
-evaluate  ● new step
+download  ✓ up to date
+prepare   ⚡ inputs changed (RAW_DATA)
+train     ● new step
 export    ❄ frozen
 ```
 
+| Symbol | Meaning                          |
+| ------ | -------------------------------- |
+| ✓      | Up to date                       |
+| ●      | New step, never run              |
+| ⚡     | Changed (inputs/deps/params/cmd) |
+| ✗      | Missing files                    |
+| ❄      | Frozen (skipped)                 |
+| ↻      | Always runs                      |
+
 ### `rvc run [STEP...]`
 
-Runs steps that need updating. Independent steps run in parallel.
+Executes steps that need updating:
 
 ```sh
-rvc run              # run the pipeline
-rvc run -n           # dry run
-rvc run -v           # verbose (shows commands, env vars, working dirs)
-rvc run -f           # force re-run everything
-rvc run -s           # sequential (no parallelism)
+rvc run           # run full pipeline
+rvc run train     # run specific step (and dependencies)
+rvc run -f        # force re-run everything
+rvc run -s        # sequential (disable parallelism)
+rvc run -n        # dry run
+rvc run -v        # verbose output
 ```
+
+### `rvc metrics [SELECTOR...]`
+
+View and compare metrics. Selectors filter output:
+
+```sh
+rvc metrics                        # all metrics
+rvc metrics train                  # metrics from train step
+rvc metrics train:STATS            # specific metric
+rvc metrics train:STATS:accuracy   # specific field/column
+```
+
+Output formats:
+
+```sh
+rvc metrics --json       # structured JSON
+rvc metrics --yaml       # structured YAML
+rvc metrics --markdown   # markdown tables
+```
+
+Compare across git states:
+
+```sh
+rvc metrics --diff                      # auto-detect comparison
+rvc metrics --diff --ref main           # compare to main branch
+rvc metrics --diff --ref v1.0 --ref v2.0  # compare two tags
+```
+
+More on metrics [below](#metrics).
 
 ### `rvc dag`
 
-Outputs the pipeline graph in Mermaid format.
+Output pipeline graph in Mermaid format:
 
 ```sh
 rvc dag                          # print to stdout
-rvc dag --direction left-right   # change layout
+rvc dag --direction left-right   # horizontal layout
 rvc dag -o pipeline.md           # write to file
 ```
 
-Works in GitHub/GitLab Markdown, VS Code with a Mermaid extension, or [mermaid.live](https://mermaid.live).
-
-### Global options
+### Global Options
 
 ```sh
-rvc -d path/to/rvc.yaml ...   # use a different config file
-rvc -n ...                     # dry run
+rvc -d path/to/rvc.yaml ...   # alternate config file
 rvc -v ...                     # verbose
+rvc -n ...                     # dry run
 ```
 
-## Writing `rvc.yaml`
+## Configuration
 
-### Inputs, dependencies, and outputs
-
-|                        | `inputs`           | `deps`                 | `outputs`                               |
-| ---------------------- | ------------------ | ---------------------- | --------------------------------------- |
-| What                   | Data files         | Code, configs, scripts | Produced files                          |
-| YAML format            | `NAME: path` (map) | `- path` (list)        | `NAME: path` or `NAME: {path, persist}` |
-| Hashed                 | ✓                  | ✓                      | ✓                                       |
-| Cached in `.rvc/cache` | ✓ (source only)    | ✗                      | ✓ (unless `persist: true`)              |
-| Exposed as env var     | ✓ (by name)        | ✗                      | ✓ (by name)                             |
-| Git-ignored            | ✗                  | ✗                      | ✓ (unless `persist: true`)              |
+### Anatomy of `rvc.yaml`
 
 ```yaml
+settings:
+  algorithm: blake2b # hash algorithm: md5, sha256, blake2b
+
+vars:
+  data_dir: data/v2
+
 steps:
   train:
     cmd: python train.py
-    inputs:
-      TRAINING_DATA: data/train.csv # data file — cached, $TRAINING_DATA env var
-      CONFIG: config/params.yaml # config as data — cached, $CONFIG env var
+    wdir: src # working directory
     deps:
-      - train.py # script — hashed but not cached
-    outputs:
-      MODEL: models/model.pkl # output — cached, $MODEL env var
+      - train.py # code dependencies (hashed)
     params:
-      EPOCHS: '100' # tracked value, $EPOCHS env var
+      LEARNING_RATE: '0.001' # parameters (env vars)
+    inputs:
+      DATA: ${data_dir}/train.csv # input files (cached)
+    outputs:
+      MODEL: models/model.pkl # output files (cached)
+      REPORT:
+        path: reports/summary.txt
+        persist: true # keep in git, don't cache
+    metrics:
+      STATS: metrics/stats.json # metric files (tracked)
+    frozen: false # skip if true
+    always_changed: false # always re-run if true
 ```
 
-Outputs can also use a long form when you need extra flags:
+### What Gets Tracked
 
-```yaml
-outputs:
-  REPORT:
-    path: out/report.txt
-    persist: true # track in git (excluded from RVC-managed .gitignore)
-```
-
-When this step runs, environment variables are set for inputs, outputs, and params:
-
-```python
-import os
-data = os.environ['TRAINING_DATA']   # "data/train.csv"
-model = os.environ['MODEL']          # "models/model.pkl"
-epochs = os.environ['EPOCHS']        # "100"
-```
-
-### Settings
-
-```yaml
-settings:
-  algorithm: sha256 # md5 (default), sha256, or blake2b
-```
+|                 | `deps`    | `params`  | `inputs`  | `outputs` | `metrics` |
+| --------------- | --------- | --------- | --------- | --------- | --------- |
+| Hashed          | ✓         | —         | ✓         | ✓         | ✓         |
+| Cached          | —         | —         | ✓         | ✓         | —         |
+| Env var         | —         | ✓         | ✓         | ✓         | ✓         |
+| Triggers re-run | on change | on change | on change | on change | —         |
 
 ### Variables
 
-Avoid repetition with `${VAR}` substitution. Supports nesting.
+Avoid repetition with `${var}` substitution:
 
 ```yaml
 vars:
-  data_dir: data/v2
+  base: data/experiment_42
   paths:
-    raw: ${data_dir}/raw.csv
-    processed: ${data_dir}/processed.csv
-
-steps:
-  process:
-    cmd: python process.py
-    inputs:
-      RAW: ${paths.raw}
-    outputs:
-      PROCESSED: ${paths.processed}
-```
-
-Variables are substituted in `cmd`, `wdir`, input paths, dep paths, output paths, and param values.
-
-### Step options
-
-| Property         | Required | Description                                   |
-| ---------------- | -------- | --------------------------------------------- |
-| `cmd`            | Yes      | Shell command to run                          |
-| `inputs`         | No       | Named data files (env vars, hashed, cached)   |
-| `deps`           | No       | Dependency file paths (hashed only)           |
-| `outputs`        | No       | Named output files (env vars, hashed, cached) |
-| `params`         | No       | Named parameters (env vars, tracked by value) |
-| `wdir`           | No       | Working directory                             |
-| `frozen`         | No       | Skip this step                                |
-| `always_changed` | No       | Always re-run this step                       |
-
-### Working directory
-
-```yaml
-steps:
-  build:
-    cmd: npm run build
-    wdir: frontend
-```
-
-### Frozen and always-run steps
-
-```yaml
-steps:
-  expensive:
-    cmd: python heavy.py
-    frozen: true # skipped during rvc run
-
-  fetch:
-    cmd: curl -o $OUTPUT https://api.example.com/data
-    always_changed: true # always runs
-    outputs:
-      OUTPUT: data/latest.json
-```
-
-## Status indicators
-
-| Symbol | Status           | Meaning                               |
-| ------ | ---------------- | ------------------------------------- |
-| ✓      | up to date       | Nothing to do                         |
-| ●      | new step         | Never been run                        |
-| ⚡     | inputs changed   | Input data files changed              |
-| ⚡     | deps changed     | Dependency files changed              |
-| ⚡     | params changed   | Parameter values changed              |
-| ⚡     | upstream changed | An upstream step needs to run         |
-| ⚡     | cmd changed      | Command was modified                  |
-| ⚡     | outputs changed  | Outputs modified externally           |
-| ✗      | inputs missing   | Required input files don't exist      |
-| ✗      | deps missing     | Required dependency files don't exist |
-| ✗      | outputs missing  | Expected outputs don't exist          |
-| ❄      | frozen           | Step is frozen                        |
-| ↻      | always run       | Step always executes                  |
-
-## Cache
-
-Outputs and source input files are stored in `.rvc/cache/<prefix>/<hash>`. The original file path becomes a reflink (macOS APFS, Linux with support) or symlink to the cached copy. Dependencies (scripts, configs listed under `deps`) are not cached — only hashed for change detection. Outputs marked with `persist: true` are not cached or replaced.
-
-To clear the cache: `rm -rf .rvc/cache`.
-
-## Example
-
-```yaml
-settings:
-  algorithm: blake2b
-
-vars:
-  data_dir: data
+    train: ${base}/train.csv
+    test: ${base}/test.csv
 
 steps:
   prepare:
-    cmd: cat $RAW | tr 'a-z' 'A-Z' > $PREPARED
     inputs:
-      RAW: ${data_dir}/raw.txt
-    outputs:
-      PREPARED: ${data_dir}/prepared.txt
-
-  count:
-    cmd: wc -w < $INPUT > $COUNT
-    inputs:
-      INPUT: ${data_dir}/prepared.txt
-    outputs:
-      COUNT: ${data_dir}/word_count.txt
-
-  analyze:
-    cmd: python3 analyze.py
-    deps:
-      - analyze.py
-    inputs:
-      DATA: ${data_dir}/prepared.txt
-      WORD_COUNT: ${data_dir}/word_count.txt
-    outputs:
-      REPORT: out/report.txt
-    params:
-      THRESHOLD: '0.5'
+      TRAIN: ${paths.train}
+      TEST: ${paths.test}
 ```
 
-## Inspired by
+Variables expand in: `cmd`, `wdir`, `deps`, `inputs`, `outputs`, `metrics`, `params`.
+
+## Metrics
+
+RVC understands three metric shapes: **flat**, **timeseries**, and **histogram**.
+
+Supported formats: [JSON](https://www.json.org/), [NDJSON](http://ndjson.org/) (newline-delimited JSON), [YAML](https://yaml.org/), and [CSV](https://en.wikipedia.org/wiki/Comma-separated_values).
+
+### Flat Metrics
+
+Key-value pairs. Supported formats:
+
+```json
+{ "accuracy": 0.95, "loss": 0.05, "epochs": 100 }
+```
+
+```yaml
+accuracy: 0.95
+loss: 0.05
+```
+
+```csv
+metric,value
+accuracy,0.95
+loss,0.05
+```
+
+Output:
+
+```sh
+train:STATS
+  accuracy: 0.95
+  loss: 0.05
+  epochs: 100
+```
+
+### Timeseries
+
+Timestamped data points — perfect for training logs.
+
+**[NDJSON](http://ndjson.org/)** (newline-delimited JSON) — one object per line, ideal for streaming:
+
+```json
+{"timestamp": "2026-02-06T10:00:00Z", "epoch": 1, "train_loss": 0.70, "val_acc": 0.68}
+{"timestamp": "2026-02-06T10:00:01Z", "epoch": 2, "train_loss": 0.55, "val_acc": 0.75}
+```
+
+**JSON array:**
+
+```json
+[
+  {
+    "timestamp": "2026-02-06T10:00:00Z",
+    "epoch": 1,
+    "train_loss": 0.7,
+    "val_acc": 0.68
+  },
+  {
+    "timestamp": "2026-02-06T10:00:01Z",
+    "epoch": 2,
+    "train_loss": 0.55,
+    "val_acc": 0.75
+  }
+]
+```
+
+**CSV:**
+
+```csv
+timestamp,epoch,train_loss,val_acc
+2026-02-06T10:00:00Z,1,0.70,0.68
+2026-02-06T10:00:01Z,2,0.55,0.75
+```
+
+Output (summarized by default, showing head/middle/tail):
+
+```sh
+train:TRAINING_LOG (timeseries)
+points: 50
+start: 2026-02-06T17:58:16Z
+end: 2026-02-06T17:58:16Z
+duration: +314.539ms
+                         Δt   epoch   train_loss   val_acc
+  ------------------------- ------- ------------ ---------
+                       +0µs       1       0.6999    0.6816
+                   +57.8ms      10       0.4801    0.8156
+                        ...
+                  +133.8ms      22       0.4502    0.8324
+                        ...
+                  +249.2ms      41       0.4601    0.8380
+                  +314.5ms      50       0.4416    0.8436
+```
+
+Options:
+
+```sh
+rvc metrics --points 20    # show more points in summary
+rvc metrics --all          # show all points
+rvc metrics --timestamps   # show absolute timestamps instead of Δt
+```
+
+### Histograms
+
+Binned data with `bin` or `bin_start`/`bin_end`:
+
+```json
+[
+  { "bin_start": 0, "bin_end": 10, "count": 62, "survival_rate": 0.61 },
+  { "bin_start": 10, "bin_end": 20, "count": 102, "survival_rate": 0.4 }
+]
+```
+
+```csv
+bin,count,survival_rate
+0..10,62,0.61
+10..20,102,0.40
+```
+
+Output:
+
+```sh
+analyze:AGE_HIST (histogram)
+   bin      count   survival_rate
+   0..10    62      0.612903
+   10..20   102     0.401961
+   20..30   220     0.350000
+   30..40   167     0.437126
+```
+
+### Comparing Metrics
+
+The `--diff` flag compares metrics across git states:
+
+```sh
+rvc metrics --diff                    # auto-detect (see below)
+rvc metrics --diff --ref main         # working dir vs main
+rvc metrics --diff --ref v1 --ref v2  # tag vs tag
+```
+
+**Auto-detection:**
+
+- Uncommitted changes → compare working dir to HEAD
+- On feature branch → compare to main/master
+- On main, clean → compare HEAD to HEAD~1
+
+**Flat diff:**
+
+```sh
+train:STATS
+  accuracy: 0.92 → 0.95 +0.0300
+  loss: 0.08 → 0.05 -0.0300
+  epochs: 100
+```
+
+**Timeseries diff:**
+
+```sh
+train:TRAINING_LOG:val_acc
+  start: 2026-02-06T17:58:16Z → 2026-02-06T18:54:23Z (+56.114m)
+  end: 2026-02-06T17:58:16Z → 2026-02-06T18:54:23Z (+56.113m)
+  duration: +314.539ms → +243.197ms (-71.342ms)
+  points: 50 → 30 (-20)
+          Δt base.val_acc curr.val_acc          Δ
+  ---------- ------------ ------------ ----------
+        +0µs     0.681600     0.776500    +0.0949
+   +57.188ms     0.815600     0.826800    +0.0112
+  +114.377ms     0.826800     0.838000    +0.0112
+  +171.566ms     0.838000     0.832400    -0.0056
+  +228.755ms     0.838000     0.838000    +0.0000
+  +257.350ms     0.838000            ∅
+  +285.944ms     0.832400            ∅
+  +314.539ms     0.843600            ∅
+```
+
+When one series ends early, `∅` marks the missing values.
+
+**Histogram diff:**
+
+```sh
+analyze:AGE_HIST
+           bin   base.count   curr.count          Δ base.survival curr.survival          Δ
+  ------------ ------------ ------------ ---------- -------------- -------------- ----------
+         0..10           62           65         +3       0.612903       0.630000    +0.0171
+        10..20          102           98         -4       0.401961       0.418367    +0.0164
+        20..30          220          225         +5       0.350000       0.355556    +0.0056
+```
+
+Bins are matched by label. Missing bins show `∅`.
+
+### Filtering
+
+Drill down to specific metrics or fields:
+
+```sh
+# All metrics from analyze step
+rvc metrics analyze
+
+# Just the AGE_HIST metric
+rvc metrics analyze:AGE_HIST
+
+# Just the survival_rate column
+rvc metrics analyze:AGE_HIST:survival_rate
+```
+
+Filter works with diff too:
+
+```sh
+rvc metrics analyze:AGE_HIST:survival_rate --diff
+```
+
+```sh
+analyze:AGE_HIST:survival_rate
+           bin base.survival curr.survival          Δ
+  ------------ -------------- -------------- ----------
+         0..10       0.612903       0.630000    +0.0171
+        10..20       0.401961       0.418367    +0.0164
+```
+
+### Markdown Output
+
+For reports and CI summaries:
+
+```sh
+rvc metrics --markdown
+rvc metrics --diff --markdown
+```
+
+```markdown
+### analyze:AGE_HIST
+
+| bin    | base.count | curr.count | Δ   | base.survival | curr.survival | Δ       |
+| ------ | ---------- | ---------- | --- | ------------- | ------------- | ------- |
+| 0..10  | 62         | 65         | +3  | 0.612903      | 0.630000      | +0.0171 |
+| 10..20 | 102        | 98         | -4  | 0.401961      | 0.418367      | +0.0164 |
+```
+
+## Cache
+
+RVC stores outputs and inputs in `.rvc/cache/<prefix>/<hash>`. Files are deduplicated by content hash.
+
+- **Reflinks** (macOS APFS, modern Linux) — instant, copy-on-write
+- **Symlinks** — fallback on other filesystems
+
+Clear cache: `rm -rf .rvc/cache`
+
+Files with `persist: true` are tracked in git and not cached.
+
+## Example Project
+
+The `example/titanic/` directory contains a complete pipeline:
+
+```sh
+cd example/titanic
+rvc run
+```
+
+```sh
+▶ download
+  ✓ completed in 0.8s
+▶ analyze
+  ✓ completed in 1.2s
+```
+
+View metrics:
+
+```sh
+rvc metrics
+```
+
+```sh
+analyze:STATS
+  rows: 891
+  survived: 342
+  survival_rate: 0.3838
+  average_age: 29.70
+
+analyze:AGE_SURVIVAL (histogram)
+   bin      count   survival_rate
+   0..10    62      0.612903
+   10..20   102     0.401961
+   20..30   220     0.350000
+   30..40   167     0.437126
+   40..50   89      0.382022
+   50..60   48      0.416667
+   60..70   19      0.315789
+   70..80   6       0.000000
+   80..90   1       1.000000
+```
+
+Compare after changes:
+
+```sh
+# edit analyze.py, then:
+rvc metrics --diff
+```
+
+```sh
+Comparing HEAD → (working)
+
+analyze:STATS
+  rows: 891
+  survived: 342
+  survival_rate: 0.3838
+  average_age: 29.70 → 30.10 +0.4000
+```
+
+## Inspired By
 
 [DVC](https://dvc.org) — a genuinely great tool. If you need something production-ready, use that.
 

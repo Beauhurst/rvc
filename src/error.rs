@@ -40,6 +40,12 @@ pub enum RvcError {
 
     #[error("Configuration file not found: {0}")]
     ConfigNotFound(String),
+
+    #[error("File not found: {0}")]
+    FileNotFound(String),
+
+    #[error("Invalid format: {0}")]
+    InvalidFormat(String),
 }
 
 pub type Result<T> = std::result::Result<T, RvcError>;

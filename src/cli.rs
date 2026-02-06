@@ -58,6 +58,46 @@ pub enum Commands {
         #[arg(short, long)]
         output: Option<String>,
     },
+
+    /// Show metrics from the current run
+    Metrics {
+        /// Specific steps to show metrics for
+        #[arg(value_name = "STEP")]
+        steps: Vec<String>,
+
+        /// Compare metrics between git states
+        #[arg(long)]
+        diff: bool,
+
+        /// Git refs to compare (base, then targets).
+        /// Default: uncommitted vs HEAD, or branch vs main, or HEAD vs HEAD~1
+        #[arg(long = "ref", value_name = "REF")]
+        refs: Vec<String>,
+
+        /// Number of points to show in timeseries summaries
+        #[arg(long, default_value = "12")]
+        points: usize,
+
+        /// Show all points in timeseries (disables summary)
+        #[arg(long)]
+        all: bool,
+
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+
+        /// Output as YAML
+        #[arg(long)]
+        yaml: bool,
+
+        /// Output as Markdown tables
+        #[arg(long)]
+        markdown: bool,
+
+        /// Show timestamps instead of time deltas in timeseries
+        #[arg(long)]
+        timestamps: bool,
+    },
 }
 
 #[derive(ValueEnum, Clone, Debug, Default)]

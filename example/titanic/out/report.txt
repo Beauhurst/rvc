@@ -1,0 +1,5 @@
+Titanic summary
+Rows: 891
+Survived: 342
+Survival rate: 0.3838
+Average age: 29.70
