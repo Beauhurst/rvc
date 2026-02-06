@@ -26,8 +26,8 @@ impl Dag {
         // Map output paths to their producing step
         let mut output_to_step: HashMap<&str, &str> = HashMap::new();
         for step in &steps {
-            for (_, path) in &step.config.outputs {
-                output_to_step.insert(path.as_str(), step.name.as_str());
+            for (_, output) in &step.config.outputs {
+                output_to_step.insert(output.path(), step.name.as_str());
             }
         }
 
@@ -319,7 +319,7 @@ impl Dag {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::StepConfig;
+    use crate::config::{OutputConfig, StepConfig};
     use indexmap::IndexMap;
 
     fn create_test_config() -> RvcConfig {
@@ -338,7 +338,10 @@ mod tests {
                 deps: vec![],
                 outputs: {
                     let mut m = IndexMap::new();
-                    m.insert("PREPARED".to_string(), "data/prepared.csv".to_string());
+                    m.insert(
+                        "PREPARED".to_string(),
+                        OutputConfig::Short("data/prepared.csv".to_string()),
+                    );
                     m
                 },
                 params: IndexMap::new(),
@@ -360,7 +363,10 @@ mod tests {
                 deps: vec!["src/train.py".to_string()],
                 outputs: {
                     let mut m = IndexMap::new();
-                    m.insert("MODEL".to_string(), "model.pkl".to_string());
+                    m.insert(
+                        "MODEL".to_string(),
+                        OutputConfig::Short("model.pkl".to_string()),
+                    );
                     m
                 },
                 params: IndexMap::new(),
@@ -382,7 +388,10 @@ mod tests {
                 deps: vec![],
                 outputs: {
                     let mut m = IndexMap::new();
-                    m.insert("METRICS".to_string(), "metrics.json".to_string());
+                    m.insert(
+                        "METRICS".to_string(),
+                        OutputConfig::Short("metrics.json".to_string()),
+                    );
                     m
                 },
                 params: IndexMap::new(),

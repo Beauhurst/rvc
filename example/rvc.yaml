@@ -59,8 +59,6 @@ steps:
           echo "$number" > "$SPLIT_DIR/$(echo "$word" | tr '[:upper:]' '[:lower:]').txt"
       done < "$RANDOM_NUMBERS"
 
-    deps:
-      - split_to_dir.sh
     inputs:
       RANDOM_NUMBERS: ${paths.data.RANDOM_NUMBERS}
     outputs:
@@ -80,4 +78,6 @@ steps:
       WORD_COUNT: ${paths.data.WORD_COUNT}
       SPLIT_DIR: ${paths.data.SPLIT}
     outputs:
-      REPORT: ${paths.reports.REPORT}
+      REPORT:
+        path: ${paths.reports.REPORT}
+        persist: True

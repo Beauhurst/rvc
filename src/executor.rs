@@ -309,14 +309,15 @@ fn cache_directory(dir_path: &Path, base_dir: &Path, algorithm: HashAlgorithm) -
         }
     }
 
-    // Write manifest keyed by the directory's combined hash
-    let manifest_dir = cache_root.join("manifests");
+    // Write manifest alongside cached files using the same prefix structure
+    let (prefix, _) = dir_hash.split_at(2.min(dir_hash.len()));
+    let manifest_dir = cache_root.join(prefix);
     std::fs::create_dir_all(&manifest_dir).map_err(|e| RvcError::FileWrite {
         path: manifest_dir.display().to_string(),
         source: e,
     })?;
 
-    let manifest_path = manifest_dir.join(&dir_hash);
+    let manifest_path = manifest_dir.join(format!("{}.manifest", dir_hash));
     let manifest_content = entries
         .iter()
         .map(|e| format!("{}\t{}", e.relative_path, e.hash))
@@ -374,8 +375,11 @@ fn cache_step_outputs(
     base_dir: &Path,
     algorithm: HashAlgorithm,
 ) -> Result<()> {
-    for (_, path) in &step.config.outputs {
-        cache_path(&wdir.join(path), base_dir, algorithm)?;
+    for (_, output) in &step.config.outputs {
+        if output.persist() {
+            continue;
+        }
+        cache_path(&wdir.join(output.path()), base_dir, algorithm)?;
     }
     Ok(())
 }

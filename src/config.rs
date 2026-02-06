@@ -50,6 +50,46 @@ impl From<AlgorithmSetting> for HashAlgorithm {
     }
 }
 
+/// Output configuration — supports both short form (just a path string)
+/// and long form (map with path and optional flags).
+///
+/// Short: `MODEL: models/model.pkl`
+/// Long:  `REPORT: { path: out/report.txt, persist: true }`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum OutputConfig {
+    Short(String),
+    Long {
+        path: String,
+        #[serde(default)]
+        persist: bool,
+    },
+}
+
+impl OutputConfig {
+    pub fn path(&self) -> &str {
+        match self {
+            OutputConfig::Short(p) => p,
+            OutputConfig::Long { path, .. } => path,
+        }
+    }
+
+    pub fn persist(&self) -> bool {
+        match self {
+            OutputConfig::Short(_) => false,
+            OutputConfig::Long { persist, .. } => *persist,
+        }
+    }
+
+    /// Mutably access the path for variable substitution.
+    pub fn set_path(&mut self, new_path: String) {
+        match self {
+            OutputConfig::Short(p) => *p = new_path,
+            OutputConfig::Long { path, .. } => *path = new_path,
+        }
+    }
+}
+
 /// Configuration for a single pipeline step
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StepConfig {
@@ -70,10 +110,10 @@ pub struct StepConfig {
     #[serde(default)]
     pub deps: Vec<String>,
 
-    /// Named outputs: ENV_VAR_NAME -> file_path
+    /// Named outputs: ENV_VAR_NAME -> path (short form) or { path, persist } (long form)
     /// Hashed, cached, and exposed as environment variables
     #[serde(default)]
-    pub outputs: IndexMap<String, String>,
+    pub outputs: IndexMap<String, OutputConfig>,
 
     /// Named parameters: ENV_VAR_NAME -> value
     /// Exposed as environment variables
@@ -102,7 +142,7 @@ impl StepConfig {
 
     /// Get all output file paths
     pub fn output_paths(&self) -> Vec<&str> {
-        self.outputs.values().map(|s| s.as_str()).collect()
+        self.outputs.values().map(|o| o.path()).collect()
     }
 
     /// Get environment variables for this step (inputs + outputs + params)
@@ -111,8 +151,8 @@ impl StepConfig {
         for (name, path) in &self.inputs {
             env.insert(name.clone(), path.clone());
         }
-        for (name, path) in &self.outputs {
-            env.insert(name.clone(), path.clone());
+        for (name, output) in &self.outputs {
+            env.insert(name.clone(), output.path().to_string());
         }
         for (name, value) in &self.params {
             env.insert(name.clone(), value.clone());
@@ -247,8 +287,9 @@ impl RvcConfig {
             }
 
             // Substitute in output paths
-            for path in step.outputs.values_mut() {
-                *path = substitute_vars(path, &self.flat_vars);
+            for output in step.outputs.values_mut() {
+                let new_path = substitute_vars(output.path(), &self.flat_vars);
+                output.set_path(new_path);
             }
 
             // Substitute in params
@@ -310,8 +351,8 @@ steps:
             Some(&"data/raw.csv".to_string())
         );
         assert_eq!(
-            prepare.outputs.get("PREPARED"),
-            Some(&"data/prepared.csv".to_string())
+            prepare.outputs["PREPARED"].path(),
+            "data/prepared.csv"
         );
         assert_eq!(
             prepare.params.get("MODE"),
@@ -386,10 +427,7 @@ steps:
             Some(&"data/processed/train.csv".to_string())
         );
         assert_eq!(train.deps, vec!["data/processed/schema.py"]);
-        assert_eq!(
-            train.outputs.get("MODEL"),
-            Some(&"models/v1/model.pkl".to_string())
-        );
+        assert_eq!(train.outputs["MODEL"].path(), "models/v1/model.pkl");
     }
 
     #[test]
@@ -425,20 +463,14 @@ steps:
             prepare.inputs.get("RAW"),
             Some(&"data/raw.txt".to_string())
         );
-        assert_eq!(
-            prepare.outputs.get("PREPARED"),
-            Some(&"data/prepared.txt".to_string())
-        );
+        assert_eq!(prepare.outputs["PREPARED"].path(), "data/prepared.txt");
 
         let report = &config.steps["report"];
         assert_eq!(
             report.inputs.get("INPUT"),
             Some(&"data/prepared.txt".to_string())
         );
-        assert_eq!(
-            report.outputs.get("REPORT"),
-            Some(&"output/report.txt".to_string())
-        );
+        assert_eq!(report.outputs["REPORT"].path(), "output/report.txt");
     }
 
     #[test]
@@ -478,8 +510,8 @@ steps:
             Some(&"/project/data/raw.txt".to_string())
         );
         assert_eq!(
-            prepare.outputs.get("PREPARED"),
-            Some(&"/project/data/prepared.txt".to_string())
+            prepare.outputs["PREPARED"].path(),
+            "/project/data/prepared.txt"
         );
 
         let report = &config.steps["report"];
@@ -488,8 +520,8 @@ steps:
             Some(&"/project/data/prepared.txt".to_string())
         );
         assert_eq!(
-            report.outputs.get("REPORT"),
-            Some(&"/project/output/report.txt".to_string())
+            report.outputs["REPORT"].path(),
+            "/project/output/report.txt"
         );
     }
 }

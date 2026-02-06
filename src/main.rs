@@ -176,5 +176,11 @@ async fn run_pipeline(
         std::process::exit(1);
     }
 
+    // Always update .gitignore to reflect current config
+    if !dry_run {
+        rvc::gitignore::update_gitignore(base_dir, &config)
+            .with_context(|| "Failed to update .gitignore")?;
+    }
+
     Ok(())
 }

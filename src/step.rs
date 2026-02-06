@@ -159,7 +159,7 @@ impl Step {
             .config
             .outputs
             .iter()
-            .filter(|(_, path)| !wdir.join(path).exists())
+            .filter(|(_, output)| !wdir.join(output.path()).exists())
             .map(|(name, _)| name.clone())
             .collect();
 
@@ -250,8 +250,8 @@ impl Step {
     ) -> Result<Vec<String>> {
         let mut changed = Vec::new();
 
-        for (name, path) in &self.config.outputs {
-            let file_path = wdir.join(path);
+        for (name, output) in &self.config.outputs {
+            let file_path = wdir.join(output.path());
             let current_hash = hash_path(&file_path, algorithm)?;
 
             let locked_hash = step_lock.outputs.get(name).map(|f| f.hash.as_str());
@@ -287,12 +287,15 @@ impl Step {
             }
         }
 
-        for (name, path) in &self.config.outputs {
-            let file_path = wdir.join(path);
+        for (name, output) in &self.config.outputs {
+            let file_path = wdir.join(output.path());
             if file_path.exists() {
                 let hash = hash_path(&file_path, algorithm)?;
                 let size = get_path_size(&file_path).ok();
-                outputs.insert(name.clone(), FileLock::new(path.clone(), hash, size));
+                outputs.insert(
+                    name.clone(),
+                    FileLock::new(output.path().to_string(), hash, size),
+                );
             }
         }
 

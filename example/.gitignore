@@ -1,1 +1,7 @@
-.rvc
+# BEGIN RVC managed
+/.rvc
+/data/prepared.txt
+/data/random.txt
+/data/split
+/data/word_count.txt
+# END RVC managed

@@ -93,17 +93,16 @@ rvc -v ...                     # verbose
 
 ## Writing `rvc.yaml`
 
-### Inputs vs dependencies
+### Inputs, dependencies, and outputs
 
-This is the core distinction RVC makes:
-
-|                        | `inputs`           | `deps`                 |
-| ---------------------- | ------------------ | ---------------------- |
-| What                   | Data files         | Code, configs, scripts |
-| YAML format            | `NAME: path` (map) | `- path` (list)        |
-| Hashed                 | ✓                  | ✓                      |
-| Cached in `.rvc/cache` | ✓                  | ✗                      |
-| Exposed as env var     | ✓ (by name)        | ✗                      |
+|                        | `inputs`           | `deps`                 | `outputs`                               |
+| ---------------------- | ------------------ | ---------------------- | --------------------------------------- |
+| What                   | Data files         | Code, configs, scripts | Produced files                          |
+| YAML format            | `NAME: path` (map) | `- path` (list)        | `NAME: path` or `NAME: {path, persist}` |
+| Hashed                 | ✓                  | ✓                      | ✓                                       |
+| Cached in `.rvc/cache` | ✓ (source only)    | ✗                      | ✓ (unless `persist: true`)              |
+| Exposed as env var     | ✓ (by name)        | ✗                      | ✓ (by name)                             |
+| Git-ignored            | ✗                  | ✗                      | ✓ (unless `persist: true`)              |
 
 ```yaml
 steps:
@@ -118,6 +117,15 @@ steps:
       MODEL: models/model.pkl # output — cached, $MODEL env var
     params:
       EPOCHS: '100' # tracked value, $EPOCHS env var
+```
+
+Outputs can also use a long form when you need extra flags:
+
+```yaml
+outputs:
+  REPORT:
+    path: out/report.txt
+    persist: true # track in git (excluded from RVC-managed .gitignore)
 ```
 
 When this step runs, environment variables are set for inputs, outputs, and params:
@@ -215,7 +223,7 @@ steps:
 
 ## Cache
 
-Outputs and source input files are stored in `.rvc/cache/<prefix>/<hash>`. The original file path becomes a reflink (macOS APFS, Linux with support) or symlink to the cached copy. Dependencies (scripts, configs listed under `deps`) are not cached — only hashed for change detection.
+Outputs and source input files are stored in `.rvc/cache/<prefix>/<hash>`. The original file path becomes a reflink (macOS APFS, Linux with support) or symlink to the cached copy. Dependencies (scripts, configs listed under `deps`) are not cached — only hashed for change detection. Outputs marked with `persist: true` are not cached or replaced.
 
 To clear the cache: `rm -rf .rvc/cache`.
 
