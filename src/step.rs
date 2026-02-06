@@ -329,6 +329,7 @@ impl Step {
     }
 }
 
+/// Load pipeline steps from configuration preserving declaration order.
 pub fn load_steps(config: &RvcConfig) -> Vec<Step> {
     config
         .steps

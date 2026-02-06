@@ -2,13 +2,13 @@ use crate::config::RvcConfig;
 use crate::error::{Result, RvcError};
 use crate::mermaid::{Direction, Edge, FlowchartBuilder, Node, NodeShape};
 use crate::step::Step;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 #[derive(Debug)]
 pub struct Dag {
     steps: Vec<Step>,
-    adjacency: HashMap<String, HashSet<String>>,
-    reverse_adjacency: HashMap<String, HashSet<String>>,
+    adjacency: HashMap<String, BTreeSet<String>>,
+    reverse_adjacency: HashMap<String, BTreeSet<String>>,
     /// All output paths produced by any step
     all_output_paths: HashSet<String>,
 }
@@ -31,12 +31,12 @@ impl Dag {
             }
         }
 
-        let mut adjacency: HashMap<String, HashSet<String>> = HashMap::new();
-        let mut reverse_adjacency: HashMap<String, HashSet<String>> = HashMap::new();
+        let mut adjacency: HashMap<String, BTreeSet<String>> = HashMap::new();
+        let mut reverse_adjacency: HashMap<String, BTreeSet<String>> = HashMap::new();
 
         for step_name in &step_names {
-            adjacency.insert((*step_name).to_string(), HashSet::new());
-            reverse_adjacency.insert((*step_name).to_string(), HashSet::new());
+            adjacency.insert((*step_name).to_string(), BTreeSet::new());
+            reverse_adjacency.insert((*step_name).to_string(), BTreeSet::new());
         }
 
         // Build edges: if a step's input or dep matches another step's output, create dependency

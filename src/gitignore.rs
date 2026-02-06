@@ -30,8 +30,11 @@ pub fn ignored_paths(config: &RvcConfig) -> BTreeSet<String> {
     paths
 }
 
-/// Update the .gitignore file at `base_dir/.gitignore`, replacing the
+/// Update the `.gitignore` file at `base_dir/.gitignore`, replacing the
 /// RVC managed section. Preserves all other content.
+///
+/// Note: this is intentionally scoped to the directory containing `rvc.yaml`
+/// so multiple configs in one repository can each manage their own ignore file.
 pub fn update_gitignore(base_dir: &Path, config: &RvcConfig) -> Result<()> {
     let gitignore_path = base_dir.join(".gitignore");
     let paths = ignored_paths(config);

@@ -1,0 +1,95 @@
+use anyhow::Result;
+use crate::{Cli, Commands};
+use std::path::Path;
+
+mod dag;
+mod metrics;
+mod pipeline;
+mod status;
+
+/// Run the CLI app.
+pub async fn run(cli: Cli) -> Result<()> {
+    let config_path = Path::new(&cli.file);
+    let base_dir = config_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .to_path_buf();
+
+    let lock_path = base_dir.join("rvc.lock");
+
+    match cli.command {
+        Commands::Status { steps } => {
+            status::run_status(&cli.file, &lock_path, &base_dir, &steps)?;
+        }
+        Commands::Run {
+            steps,
+            force,
+            sequential,
+        } => {
+            pipeline::run_pipeline(
+                &cli.file,
+                &lock_path,
+                &base_dir,
+                cli.dry_run,
+                cli.verbose,
+                &steps,
+                force,
+                sequential,
+            )
+            .await?;
+        }
+        Commands::Dag {
+            format: _,
+            direction,
+            output,
+        } => {
+            dag::run_dag(&cli.file, direction.into(), output)?;
+        }
+        Commands::Metrics {
+            steps,
+            diff,
+            refs,
+            points,
+            all,
+            json,
+            yaml,
+            markdown,
+            timestamps,
+        } => {
+            if (json as u8 + yaml as u8 + markdown as u8) > 1 {
+                return Err(anyhow::anyhow!(
+                    "Choose only one of --json, --yaml, or --markdown"
+                ));
+            }
+            if diff || !refs.is_empty() {
+                metrics::run_metrics_diff(
+                    &cli.file,
+                    &base_dir,
+                    &steps,
+                    &refs,
+                    json,
+                    yaml,
+                    markdown,
+                    points,
+                    all,
+                    timestamps,
+                )?;
+            } else {
+                metrics::run_metrics(
+                    &cli.file,
+                    &base_dir,
+                    &steps,
+                    json,
+                    yaml,
+                    markdown,
+                    points,
+                    all,
+                    timestamps,
+                )?;
+            }
+        }
+    }
+
+    Ok(())
+}

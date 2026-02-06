@@ -23,8 +23,8 @@ pub enum RvcError {
         source: serde_yaml::Error,
     },
 
-    #[error("Stage '{name}' not found")]
-    StageNotFound { name: String },
+    #[error("Step '{name}' not found")]
+    StepNotFound { name: String },
 
     #[error("Circular dependency detected in pipeline")]
     CircularDependency,

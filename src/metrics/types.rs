@@ -1,0 +1,251 @@
+//! Core types for metrics handling.
+
+use indexmap::IndexMap;
+
+/// Detected format of a metric file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MetricFormat {
+    Json,
+    Ndjson,
+    Yaml,
+    Csv,
+    #[default]
+    Text,
+}
+
+impl MetricFormat {
+    /// Detect the format of metric content.
+    pub fn detect(content: &str) -> Self {
+        let trimmed = content.trim();
+        let lines: Vec<&str> = trimmed.lines().collect();
+
+        // Try NDJSON first (multiple lines, each is a JSON object)
+        if !lines.is_empty() {
+            let all_json_objects = lines.iter().all(|line| {
+                let l = line.trim();
+                l.starts_with('{')
+                    && l.ends_with('}')
+                    && serde_json::from_str::<serde_json::Value>(l).is_ok()
+            });
+            if all_json_objects && lines.len() > 1 {
+                return MetricFormat::Ndjson;
+            }
+        }
+
+        // Try JSON (single object or array)
+        if (trimmed.starts_with('{') && trimmed.ends_with('}'))
+            || (trimmed.starts_with('[') && trimmed.ends_with(']'))
+        {
+            if serde_json::from_str::<serde_json::Value>(trimmed).is_ok() {
+                return MetricFormat::Json;
+            }
+        }
+
+        // Try CSV before YAML (YAML would match timestamps with colons)
+        if lines.len() >= 2 {
+            let first_cols = lines[0].split(',').count();
+            if first_cols >= 2 && lines[1..].iter().all(|l| l.split(',').count() == first_cols) {
+                return MetricFormat::Csv;
+            }
+        }
+
+        // Try YAML (if it parses and has key: value structure)
+        if serde_yaml::from_str::<serde_yaml::Value>(trimmed).is_ok() {
+            let has_yaml_mapping = trimmed.lines().any(|l| {
+                let l = l.trim();
+                if let Some(colon_pos) = l.find(':') {
+                    let key = l[..colon_pos].trim();
+                    !key.is_empty()
+                        && !key.contains('T')
+                        && !key.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(true)
+                } else {
+                    false
+                }
+            });
+            if has_yaml_mapping {
+                return MetricFormat::Yaml;
+            }
+        }
+
+        MetricFormat::Text
+    }
+
+    /// Get format name for display.
+    pub fn name(self) -> &'static str {
+        match self {
+            MetricFormat::Json => "json",
+            MetricFormat::Ndjson => "ndjson",
+            MetricFormat::Yaml => "yaml",
+            MetricFormat::Csv => "csv",
+            MetricFormat::Text => "text",
+        }
+    }
+}
+
+/// Metric content read from disk or git.
+#[derive(Debug, Clone)]
+pub struct MetricContent {
+    pub content: String,
+    pub format: MetricFormat,
+}
+
+impl MetricContent {
+    pub fn from_content(content: String) -> Self {
+        let format = MetricFormat::detect(&content);
+        Self { content, format }
+    }
+}
+
+/// A parsed numeric value for comparison.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MetricValue {
+    Int(i64),
+    Float(f64),
+    String(String),
+}
+
+impl std::fmt::Display for MetricValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            MetricValue::Int(i) => write!(f, "{}", i),
+            MetricValue::Float(v) => write!(f, "{:.6}", v),
+            MetricValue::String(s) => write!(f, "{}", s),
+        }
+    }
+}
+
+/// Flat key-value metrics extracted from structured formats.
+pub type FlatMetrics = IndexMap<String, MetricValue>;
+
+/// A single point in a timeseries.
+#[derive(Debug, Clone)]
+pub struct TimeseriesPoint {
+    pub timestamp: String,
+    pub values: IndexMap<String, MetricValue>,
+}
+
+/// Timeseries data.
+#[derive(Debug, Clone)]
+pub struct Timeseries {
+    pub points: Vec<TimeseriesPoint>,
+}
+
+impl Timeseries {
+    /// Get summary with indices, showing gaps with None entries.
+    pub fn summary(&self, n: usize) -> Vec<(usize, Option<&TimeseriesPoint>)> {
+        if self.points.is_empty() {
+            return vec![];
+        }
+
+        let len = self.points.len();
+
+        if len <= n {
+            return self
+                .points
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (i, Some(p)))
+                .collect();
+        }
+
+        // Strategy: head (20%), middle samples (60%), tail (20%)
+        let head_count = (n as f64 * 0.2).ceil() as usize;
+        let tail_count = (n as f64 * 0.2).ceil() as usize;
+        let middle_count = n.saturating_sub(head_count).saturating_sub(tail_count);
+
+        let mut result = Vec::new();
+        let mut last_idx: Option<usize> = None;
+
+        // Head points
+        for i in 0..head_count.min(len) {
+            if let Some(last) = last_idx {
+                if i > last + 1 {
+                    result.push((last + 1, None));
+                }
+            }
+            result.push((i, Some(&self.points[i])));
+            last_idx = Some(i);
+        }
+
+        // Middle points (evenly sampled)
+        if middle_count > 0 && len > head_count + tail_count {
+            let middle_start = head_count;
+            let middle_end = len.saturating_sub(tail_count);
+            let middle_len = middle_end - middle_start;
+
+            if middle_len > 0 {
+                let step = middle_len as f64 / (middle_count + 1) as f64;
+                for i in 1..=middle_count {
+                    let idx = middle_start + (step * i as f64) as usize;
+                    if idx < middle_end {
+                        if let Some(last) = last_idx {
+                            if idx > last + 1 {
+                                result.push((last + 1, None));
+                            }
+                        }
+                        result.push((idx, Some(&self.points[idx])));
+                        last_idx = Some(idx);
+                    }
+                }
+            }
+        }
+
+        // Tail points
+        let tail_start = len.saturating_sub(tail_count);
+        for i in tail_start..len {
+            if let Some(last) = last_idx {
+                if i > last + 1 {
+                    result.push((last + 1, None));
+                }
+            }
+            if last_idx.map(|l| i > l).unwrap_or(true) {
+                result.push((i, Some(&self.points[i])));
+                last_idx = Some(i);
+            }
+        }
+
+        result
+    }
+
+    /// Get all points.
+    pub fn all(&self) -> Vec<(usize, Option<&TimeseriesPoint>)> {
+        self.points
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (i, Some(p)))
+            .collect()
+    }
+
+    /// Get all metric column names.
+    pub fn columns(&self) -> Vec<String> {
+        if self.points.is_empty() {
+            return vec![];
+        }
+        self.points[0].values.keys().cloned().collect()
+    }
+}
+
+/// Parsed metric - either flat key-values, timeseries, or histogram.
+#[derive(Debug, Clone)]
+pub enum ParsedMetric {
+    Flat(FlatMetrics),
+    Timeseries(Timeseries),
+    Histogram(Histogram),
+}
+
+/// Histogram bin.
+#[derive(Debug, Clone)]
+pub struct HistogramBin {
+    pub label: String,
+    pub values: IndexMap<String, MetricValue>,
+}
+
+/// Histogram data.
+#[derive(Debug, Clone)]
+pub struct Histogram {
+    pub bins: Vec<HistogramBin>,
+}
+
+/// Common timestamp field names to look for in JSON/YAML.
+pub const TIMESTAMP_KEYS: &[&str] = &["timestamp", "time", "datetime", "date"];
+pub const TIMESTAMP_KEYS_EXACT: &[&str] = &["ts", "t"];

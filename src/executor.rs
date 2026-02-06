@@ -19,6 +19,7 @@ pub struct Executor {
     dry_run: bool,
     verbose: bool,
     force: bool,
+    sequential: bool,
 }
 
 #[derive(Debug)]
@@ -38,6 +39,7 @@ impl Executor {
         dry_run: bool,
         verbose: bool,
         force: bool,
+        sequential: bool,
     ) -> Result<Self> {
         let dag = Dag::build(config)?;
 
@@ -49,6 +51,7 @@ impl Executor {
             dry_run,
             verbose,
             force,
+            sequential,
         })
     }
 
@@ -175,7 +178,8 @@ impl Executor {
             return Ok(results);
         }
 
-        let semaphore = Arc::new(Semaphore::new(num_cpus()));
+        let max_concurrent = if self.sequential { 1 } else { num_cpus() };
+        let semaphore = Arc::new(Semaphore::new(max_concurrent));
         let mut handles = Vec::new();
 
         for step in steps {
@@ -593,6 +597,7 @@ fn num_cpus() -> usize {
         .unwrap_or(4)
 }
 
+/// Print step statuses in a compact, colorized table-like view.
 pub fn print_status(statuses: &[(String, StepStatus)]) {
     if statuses.is_empty() {
         println!("{}", "No steps found".yellow());

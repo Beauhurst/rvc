@@ -55,7 +55,7 @@ steps:
     outputs:
       MODEL:
         path: models/survival_net.pt
-        hash: 0a303f5f19db04b34ad23c042ba218d6613feb71953f3559d8309d48de2341f15b4766ab0363b22cf1693957d1ac34ba2fda8bb98a0f6c38f45aa3f753d55079
+        hash: 7c54e83a3541c3fa0657d874a644faffee1962430e21d94d4bcb45b6358ce7612282e1b6f2bad5b20d68166dac7235d0a09c9b8e2ddb586b30d3c9f8d5d69d0a
         size: 8465
     params:
       EPOCHS: '40'
@@ -65,9 +65,9 @@ steps:
     metrics:
       TRAINING_LOG:
         path: out/training_log.json
-        hash: fa996c26c2a888265aae525b804d595672a3c4bbb36242b29dad5ba0c59bdce9de8f2d21377658bef676898c75b4f30792918dbba10f3218feadb54204765e3b
-        size: 5760
+        hash: 92e6547fc07b009292c41bc5453c764259dbfdcb26f2a04dee07a342dfdb23012d5f6f5acbd1b6d81dd12d19aeb77ea3e6e0586fd1c084beb9eec46ea0e9e6bb
+        size: 5758
       FINAL_METRICS:
         path: out/train_metrics.json
-        hash: 807f0272ea73f233940f0251f411e1f59753594fd982933d3508cb1a00048c63470c54fa81ea39d2d4f7804ffc3f1ddca6c8c74d4602557cdd10601126da2ba4
+        hash: a19141088b1c5105c6bfedb93cd3cbe2325c676e45f675b84994cd63a238c64fe601f4e99ab8824ae0005259b63b8cd7c6220b1f8729d0631636262744335d2b
         size: 156

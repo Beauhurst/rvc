@@ -161,6 +161,7 @@ fn dir_size_recursive(dir: &Path, total: &mut u64) -> Result<()> {
     Ok(())
 }
 
+/// Hash an in-memory byte slice using the selected algorithm.
 pub fn hash_bytes(data: &[u8], algorithm: HashAlgorithm) -> Result<String> {
     match algorithm {
         HashAlgorithm::Md5 => {
@@ -181,6 +182,7 @@ pub fn hash_bytes(data: &[u8], algorithm: HashAlgorithm) -> Result<String> {
     }
 }
 
+/// Hash a file using the selected algorithm.
 pub fn hash_file(path: &Path, algorithm: HashAlgorithm) -> Result<String> {
     let file = File::open(path).map_err(|e| RvcError::FileRead {
         path: path.display().to_string(),
@@ -236,6 +238,7 @@ pub fn hash_file(path: &Path, algorithm: HashAlgorithm) -> Result<String> {
     }
 }
 
+/// Return the size (bytes) of a regular file.
 pub fn get_file_size(path: &Path) -> Result<u64> {
     let metadata = std::fs::metadata(path).map_err(|e| RvcError::FileRead {
         path: path.display().to_string(),

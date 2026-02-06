@@ -34,7 +34,7 @@ pub enum Commands {
 
         /// Run steps sequentially (disable parallelism)
         #[arg(short, long)]
-        single_item: bool,
+        sequential: bool,
     },
 
     /// Show pipeline status
