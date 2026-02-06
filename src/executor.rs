@@ -191,6 +191,9 @@ impl Executor {
             let semaphore = Arc::clone(&semaphore);
             let env_vars = step.env_vars();
 
+            // Ensure output directories exist before running command
+            ensure_output_dirs(step, &wdir)?;
+
             let handle = tokio::spawn(async move {
                 let _permit = semaphore.acquire().await.unwrap();
                 run_command(&step_name, &cmd, &wdir, &env_vars, verbose)
@@ -243,6 +246,21 @@ fn print_command(
         let label = if dry_run { "Dry run" } else { "Running" };
         println!("{} {}", label.cyan(), step_name);
     }
+}
+
+fn ensure_output_dirs(step: &Step, wdir: &Path) -> Result<()> {
+    for (_, output) in &step.config.outputs {
+        let output_path = wdir.join(output.path());
+        if let Some(parent) = output_path.parent() {
+            if !parent.exists() {
+                std::fs::create_dir_all(parent).map_err(|e| RvcError::FileWrite {
+                    path: parent.display().to_string(),
+                    source: e,
+                })?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn cache_path(target: &Path, base_dir: &Path, algorithm: HashAlgorithm) -> Result<()> {
