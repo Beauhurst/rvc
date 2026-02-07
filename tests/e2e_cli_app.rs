@@ -148,6 +148,21 @@ fn ranges_overlap(s1: f64, e1: f64, s2: f64, e2: f64) -> bool {
     s1 < e2 && s2 < e1
 }
 
+fn count_files_recursive(path: &Path) -> usize {
+    let mut count = 0;
+    if let Ok(entries) = fs::read_dir(path) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                count += count_files_recursive(&p);
+            } else {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
 #[test]
 fn e2e_parallel_steps_overlap() {
     // Two independent steps (same DAG level) should run concurrently by default.
@@ -311,5 +326,178 @@ steps:
         !ranges_overlap(a_start, a_end, b_start, b_end),
         "with --no-parallel, a and b should NOT overlap:\n  \
          a=[{a_start}..{a_end}], b=[{b_start}..{b_end}]"
+    );
+}
+
+#[test]
+fn e2e_status_detects_new_metric_needing_lock_hash() {
+    let td = TempDir::new().expect("temp dir");
+    let root = td.path();
+
+    let yaml_v1 = r#"
+steps:
+  train:
+    cmd: |
+      mkdir -p out
+      echo '{"acc":0.91}' > out/acc.json
+      echo '{"loss":0.12}' > out/loss.json
+    metrics:
+      ACC: out/acc.json
+"#;
+    write_file(root, "rvc.yaml", yaml_v1);
+
+    let (ok, run_out) = run_rvc(root, &["run"]);
+    assert!(ok, "initial run failed:\n{run_out}");
+
+    let yaml_v2 = r#"
+steps:
+  train:
+    cmd: |
+      mkdir -p out
+      echo '{"acc":0.91}' > out/acc.json
+      echo '{"loss":0.12}' > out/loss.json
+    metrics:
+      ACC: out/acc.json
+      LOSS: out/loss.json
+"#;
+    write_file(root, "rvc.yaml", yaml_v2);
+
+    let (ok, status_out) = run_rvc(root, &["status"]);
+    assert!(ok, "status failed:\n{status_out}");
+    assert!(
+        status_out.contains("metrics changed") || status_out.contains("metrics missing"),
+        "expected status to detect new metric with no lock hash:\n{status_out}"
+    );
+}
+
+#[test]
+fn e2e_run_fails_if_step_does_not_create_declared_outputs_or_metrics() {
+    let td = TempDir::new().expect("temp dir");
+    let root = td.path();
+
+    let yaml = r#"
+steps:
+  broken:
+    cmd: |
+      mkdir -p out
+      echo ok > out/actual.txt
+    outputs:
+      EXPECTED_OUT: out/expected.txt
+    metrics:
+      EXPECTED_METRIC: out/metric.json
+"#;
+    write_file(root, "rvc.yaml", yaml);
+
+    let (ok, run_out) = run_rvc(root, &["run"]);
+    assert!(!ok, "run should fail when declared artifacts are missing:\n{run_out}");
+    assert!(run_out.contains("missing declared artifacts"), "{run_out}");
+    assert!(run_out.contains("EXPECTED_OUT"), "{run_out}");
+    assert!(run_out.contains("EXPECTED_METRIC"), "{run_out}");
+}
+
+#[test]
+fn e2e_rerun_removes_stale_outputs_and_backs_up_persisted_outputs() {
+    let td = TempDir::new().expect("temp dir");
+    let root = td.path();
+
+    let yaml_v1 = r#"
+steps:
+  report:
+    cmd: |
+      mkdir -p out
+      echo "old" > "$REPORT"
+    outputs:
+      REPORT:
+        path: out/report.txt
+        persist: true
+"#;
+    write_file(root, "rvc.yaml", yaml_v1);
+
+    let (ok, out1) = run_rvc(root, &["run"]);
+    assert!(ok, "initial run failed:\n{out1}");
+    assert!(root.join("out/report.txt").exists());
+
+    let cache_root = root.join(".rvc/cache");
+    let before_cache_files = count_files_recursive(&cache_root);
+    assert_eq!(before_cache_files, 0, "persisted outputs should not be cached after normal run");
+
+    let yaml_v2 = r#"
+steps:
+  report:
+    cmd: |
+      mkdir -p out
+      echo "did not recreate report" > out/other.txt
+    outputs:
+      REPORT:
+        path: out/report.txt
+        persist: true
+"#;
+    write_file(root, "rvc.yaml", yaml_v2);
+
+    let (ok, out2) = run_rvc(root, &["run"]);
+    assert!(!ok, "second run should fail because REPORT was not recreated:\n{out2}");
+    assert!(out2.contains("missing declared artifacts"), "{out2}");
+    assert!(out2.contains("REPORT"), "{out2}");
+
+    assert!(
+        !root.join("out/report.txt").exists(),
+        "stale output should be removed before rerun"
+    );
+
+    let after_cache_files = count_files_recursive(&cache_root);
+    assert!(
+        after_cache_files > 0,
+        "previous persisted output should be backed up before rerun"
+    );
+}
+
+#[test]
+fn e2e_pipeline_stops_after_failure_and_skips_downstream_steps() {
+    let td = TempDir::new().expect("temp dir");
+    let root = td.path();
+
+    let yaml = r#"
+steps:
+  a:
+    cmd: |
+      mkdir -p out
+      echo "ran a" > out/a-ran.txt
+    outputs:
+      A_OUT: out/a.txt
+
+  b:
+    cmd: |
+      mkdir -p out
+      echo "ran b" > out/b-ran.txt
+      echo ok > "$B_OUT"
+    inputs:
+      A_IN: out/a.txt
+    outputs:
+      B_OUT: out/b.txt
+
+  c:
+    cmd: |
+      mkdir -p out
+      echo "ran c" > out/c-ran.txt
+      echo ok > "$C_OUT"
+    inputs:
+      B_IN: out/b.txt
+    outputs:
+      C_OUT: out/c.txt
+"#;
+    write_file(root, "rvc.yaml", yaml);
+
+    let (ok, out) = run_rvc(root, &["run"]);
+    assert!(!ok, "run should fail because step a misses declared output:\n{out}");
+    assert!(out.contains("missing declared artifacts"), "{out}");
+
+    assert!(root.join("out/a-ran.txt").exists(), "step a should run");
+    assert!(
+        !root.join("out/b-ran.txt").exists(),
+        "step b should not run after upstream failure"
+    );
+    assert!(
+        !root.join("out/c-ran.txt").exists(),
+        "step c should not run after upstream failure"
     );
 }

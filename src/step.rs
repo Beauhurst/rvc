@@ -1,4 +1,4 @@
-use crate::config::{RvcConfig, StepConfig};
+use crate::config::StepConfig;
 use crate::error::Result;
 use crate::hash::{get_path_size, hash_path, HashAlgorithm};
 use crate::lock::{FileLock, RvcLock, StepLock};
@@ -17,6 +17,8 @@ pub enum StepStatus {
     UpstreamChanged(Vec<String>),
     OutputsMissing(Vec<String>),
     OutputsChanged(Vec<String>),
+    MetricsMissing(Vec<String>),
+    MetricsChanged(Vec<String>),
     NewStep,
     Frozen,
     AlwaysRun,
@@ -55,6 +57,12 @@ impl StepStatus {
             }
             StepStatus::OutputsChanged(outputs) => {
                 format!("outputs changed: {}", outputs.join(", "))
+            }
+            StepStatus::MetricsMissing(metrics) => {
+                format!("metrics missing: {}", metrics.join(", "))
+            }
+            StepStatus::MetricsChanged(metrics) => {
+                format!("metrics changed: {}", metrics.join(", "))
             }
             StepStatus::NewStep => "new step".to_string(),
             StepStatus::Frozen => "frozen".to_string(),
@@ -173,6 +181,25 @@ impl Step {
             return Ok(StepStatus::OutputsChanged(changed_outputs));
         }
 
+        // Check for missing metrics
+        let missing_metrics: Vec<String> = self
+            .config
+            .metrics
+            .iter()
+            .filter(|(_, metric)| !wdir.join(metric.path()).exists())
+            .map(|(name, _)| name.clone())
+            .collect();
+
+        if !missing_metrics.is_empty() {
+            return Ok(StepStatus::MetricsMissing(missing_metrics));
+        }
+
+        // Check for changed metrics
+        let changed_metrics = self.check_metrics_changed(step_lock, &wdir, algorithm)?;
+        if !changed_metrics.is_empty() {
+            return Ok(StepStatus::MetricsChanged(changed_metrics));
+        }
+
         Ok(StepStatus::UpToDate)
     }
 
@@ -264,6 +291,28 @@ impl Step {
         Ok(changed)
     }
 
+    fn check_metrics_changed(
+        &self,
+        step_lock: &StepLock,
+        wdir: &Path,
+        algorithm: HashAlgorithm,
+    ) -> Result<Vec<String>> {
+        let mut changed = Vec::new();
+
+        for (name, metric) in &self.config.metrics {
+            let file_path = wdir.join(metric.path());
+            let current_hash = hash_path(&file_path, algorithm)?;
+
+            let locked_hash = step_lock.metrics.get(name).map(|f| f.hash.as_str());
+
+            if locked_hash != Some(current_hash.as_str()) {
+                changed.push(name.clone());
+            }
+        }
+
+        Ok(changed)
+    }
+
     pub fn create_lock(&self, wdir: &Path, algorithm: HashAlgorithm) -> Result<StepLock> {
         let mut inputs: IndexMap<String, FileLock> = IndexMap::new();
         let mut deps: IndexMap<String, FileLock> = IndexMap::new();
@@ -329,11 +378,4 @@ impl Step {
     }
 }
 
-/// Load pipeline steps from configuration preserving declaration order.
-pub fn load_steps(config: &RvcConfig) -> Vec<Step> {
-    config
-        .steps
-        .iter()
-        .map(|(name, step_config)| Step::new(name.clone(), step_config.clone()))
-        .collect()
-}
+

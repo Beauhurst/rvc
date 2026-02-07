@@ -28,6 +28,52 @@ This repo contains the RVC CLI for managing data pipeline steps, their dependenc
 
 - When in agent mode, always compile the final result so that we can use it right away
 
+## Simplicity & Coherence Rules
+
+These rules exist to keep the codebase from drifting into accidental complexity. Every change should be checked against them.
+
+### Use libraries for solved problems
+
+- If a well-maintained crate exists for a task (hashing, reflinking, CLI tables, etc.), prefer it over hand-rolling. The bar for writing custom infrastructure is high: the library must be missing, unmaintained, or dragging in unacceptable weight.
+- Before adding platform-specific `unsafe` code, check for a crate that already handles it (e.g. `reflink-copy` instead of raw `libc::clonefile`).
+- Before building a mini-framework (builder pattern, registry, trait hierarchy), ask whether a plain function would do.
+
+### Don't duplicate logic across output formats
+
+- When the same data must be rendered in multiple formats (terminal, markdown, JSON, YAML), factor the *data assembly* into a shared path and keep only the *serialisation* format-specific. Two functions that compute the same deltas, iterate the same samples, and build the same column lists but differ only in `push_str` vs `builder.push_record` are a maintenance hazard.
+- The pattern to follow: one function produces a format-neutral intermediate (e.g. a `Vec<Row>`), then thin format functions consume it.
+
+### One concept, one place
+
+- Avoid parallel implementations of the same idea. If `Dag::build()` already constructs `Vec<Step>` from config, don't also have a free `load_steps()` that does the same thing.
+- If a helper exists in two variants (e.g. `from_str` and `load_from_str`), collapse them unless there's a concrete reason for both.
+- Shared data types should be defined once and imported, not re-derived in each module.
+
+### Keep match arms short
+
+- Large `match` expressions with >5 structurally similar arms (common in format dispatch) are a sign that the variants should be handled through a shared helper, a trait, or by restructuring the data so the match isn't needed.
+- If you see yourself copy-pasting a match arm and changing one word, stop and extract.
+
+### Generic over copy-paste for algorithm dispatch
+
+- When code is identical except for a type parameter (e.g. three hash algorithm branches that differ only in the hasher), use generics or trait objects. Copy-pasting the loop 3 times is not acceptable.
+
+### Error strategy is layered
+
+- Domain modules (`config`, `dag`, `executor`, `hash`, `lock`, `step`, `metrics`) use `RvcError` / `crate::error::Result`.
+- Orchestration layer (`app/`) uses `anyhow::Result` to add context and convert freely.
+- Do not mix: domain code should not depend on `anyhow`; app code should not create `RvcError` variants.
+
+### No dead code or speculative design
+
+- Don't add types, traits, or fields that nothing uses yet (e.g. unused `Subgraph` in a builder). YAGNI applies strictly.
+- If a feature is removed, delete its supporting code in the same change.
+
+### Keep the dependency graph lean
+
+- Before adding a dependency, check if an existing one already covers the need.
+- Full-feature flags (e.g. `tokio = { features = ["full"] }`) should be narrowed to what's actually used when practical.
+
 ## Architecture
 
 High-level module boundaries:
@@ -58,3 +104,7 @@ Design principles:
 - Prefer deterministic behavior for graph traversal and rendering.
 - Default to end-to-end tests for behavior and regressions.
 - Keep functions explicit and single-purpose over clever abstraction.
+
+## Known Technical Debt
+
+No outstanding items.

@@ -1,7 +1,8 @@
 use crate::error::{Result, RvcError};
-use blake2::{Blake2b512, Digest as Blake2Digest};
-use md5::{Digest as Md5Digest, Md5};
-use sha2::{Digest as Sha2Digest, Sha256};
+use blake2::Blake2b512;
+use digest::Digest;
+use md5::Md5;
+use sha2::Sha256;
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::Path;
@@ -161,80 +162,53 @@ fn dir_size_recursive(dir: &Path, total: &mut u64) -> Result<()> {
     Ok(())
 }
 
+fn hex_encode(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
 /// Hash an in-memory byte slice using the selected algorithm.
 pub fn hash_bytes(data: &[u8], algorithm: HashAlgorithm) -> Result<String> {
-    match algorithm {
-        HashAlgorithm::Md5 => {
-            let mut hasher = Md5::new();
-            Md5Digest::update(&mut hasher, data);
-            Ok(format!("{:x}", Md5Digest::finalize(hasher)))
-        }
-        HashAlgorithm::Sha256 => {
-            let mut hasher = Sha256::new();
-            Sha2Digest::update(&mut hasher, data);
-            Ok(format!("{:x}", Sha2Digest::finalize(hasher)))
-        }
-        HashAlgorithm::Blake2b => {
-            let mut hasher = Blake2b512::new();
-            Blake2Digest::update(&mut hasher, data);
-            Ok(format!("{:x}", Blake2Digest::finalize(hasher)))
-        }
+    fn hash_with<D: Digest>(data: &[u8]) -> String {
+        let mut hasher = D::new();
+        hasher.update(data);
+        hex_encode(&hasher.finalize())
     }
+
+    Ok(match algorithm {
+        HashAlgorithm::Md5 => hash_with::<Md5>(data),
+        HashAlgorithm::Sha256 => hash_with::<Sha256>(data),
+        HashAlgorithm::Blake2b => hash_with::<Blake2b512>(data),
+    })
 }
 
 /// Hash a file using the selected algorithm.
 pub fn hash_file(path: &Path, algorithm: HashAlgorithm) -> Result<String> {
+    fn stream_hash<D: Digest>(path: &Path, reader: &mut BufReader<File>) -> Result<String> {
+        let mut hasher = D::new();
+        let mut buffer = [0u8; 8192];
+        loop {
+            let bytes_read = reader.read(&mut buffer).map_err(|e| RvcError::FileRead {
+                path: path.display().to_string(),
+                source: e,
+            })?;
+            if bytes_read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..bytes_read]);
+        }
+        Ok(hex_encode(&hasher.finalize()))
+    }
+
     let file = File::open(path).map_err(|e| RvcError::FileRead {
         path: path.display().to_string(),
         source: e,
     })?;
-
     let mut reader = BufReader::new(file);
-    let mut buffer = [0u8; 8192];
 
     match algorithm {
-        HashAlgorithm::Md5 => {
-            let mut hasher = Md5::new();
-            loop {
-                let bytes_read = reader.read(&mut buffer).map_err(|e| RvcError::FileRead {
-                    path: path.display().to_string(),
-                    source: e,
-                })?;
-                if bytes_read == 0 {
-                    break;
-                }
-                Md5Digest::update(&mut hasher, &buffer[..bytes_read]);
-            }
-            Ok(format!("{:x}", Md5Digest::finalize(hasher)))
-        }
-        HashAlgorithm::Sha256 => {
-            let mut hasher = Sha256::new();
-            loop {
-                let bytes_read = reader.read(&mut buffer).map_err(|e| RvcError::FileRead {
-                    path: path.display().to_string(),
-                    source: e,
-                })?;
-                if bytes_read == 0 {
-                    break;
-                }
-                Sha2Digest::update(&mut hasher, &buffer[..bytes_read]);
-            }
-            Ok(format!("{:x}", Sha2Digest::finalize(hasher)))
-        }
-        HashAlgorithm::Blake2b => {
-            let mut hasher = Blake2b512::new();
-            loop {
-                let bytes_read = reader.read(&mut buffer).map_err(|e| RvcError::FileRead {
-                    path: path.display().to_string(),
-                    source: e,
-                })?;
-                if bytes_read == 0 {
-                    break;
-                }
-                Blake2Digest::update(&mut hasher, &buffer[..bytes_read]);
-            }
-            Ok(format!("{:x}", Blake2Digest::finalize(hasher)))
-        }
+        HashAlgorithm::Md5 => stream_hash::<Md5>(path, &mut reader),
+        HashAlgorithm::Sha256 => stream_hash::<Sha256>(path, &mut reader),
+        HashAlgorithm::Blake2b => stream_hash::<Blake2b512>(path, &mut reader),
     }
 }
 

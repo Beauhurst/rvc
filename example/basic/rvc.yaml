@@ -17,6 +17,7 @@ vars:
       STATS: ${reports_dir}/metrics.json
       RANDOM_STATS: ${reports_dir}/r_stats.csv
       RANDOM_STATS_JSON: ${reports_dir}/r_stats.json
+      PROCESS: ${reports_dir}/process.json
 
   params:
     MIN_NUM: -100
@@ -31,7 +32,9 @@ steps:
       PREPARED: ${paths.data.PREPARED}
 
   process:
-    cmd: wc -w < $PREPARED | tr -d ' ' > $WORD_COUNT
+    cmd: |
+      count=$(wc -w < "$PREPARED" | tr -d ' ')
+      echo "$count" > "$WORD_COUNT"
     inputs:
       PREPARED: ${paths.data.PREPARED}
     outputs:

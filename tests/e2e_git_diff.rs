@@ -163,6 +163,7 @@ steps:
   gen:
     cmd: |
       mkdir -p out
+      echo ok > "$O"
       printf '{"value": 1}\n' > "$M"
     outputs:
       O: out/o.txt

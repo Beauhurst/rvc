@@ -455,7 +455,7 @@ steps:
     outputs:
       MODEL: ${MODEL_DIR}/model.pkl
 "#;
-        let config = RvcConfig::load_from_str(yaml).unwrap();
+        let config = RvcConfig::from_str(yaml, "<test>").unwrap();
         let train = &config.steps["train"];
 
         assert_eq!(train.cmd, "python train.py --data data/processed");
@@ -492,7 +492,7 @@ steps:
     outputs:
       REPORT: ${output.REPORT}
 "#;
-        let config = RvcConfig::load_from_str(yaml).unwrap();
+        let config = RvcConfig::from_str(yaml, "<test>").unwrap();
         
         let prepare = &config.steps["prepare"];
         assert_eq!(prepare.cmd, "cat data/raw.txt > data/prepared.txt");
@@ -538,7 +538,7 @@ steps:
     outputs:
       REPORT: ${paths.output.REPORT}
 "#;
-        let config = RvcConfig::load_from_str(yaml).unwrap();
+        let config = RvcConfig::from_str(yaml, "<test>").unwrap();
         
         // Check that nested interpolation worked
         let prepare = &config.steps["prepare"];
@@ -575,15 +575,5 @@ impl RvcConfig {
         Ok(config)
     }
 
-    /// Load config from a string (for testing)
-    #[cfg(test)]
-    fn load_from_str(content: &str) -> Result<Self> {
-        let mut config: RvcConfig =
-            serde_yaml::from_str(content).map_err(|e| RvcError::YamlParse {
-                path: "<string>".to_string(),
-                source: e,
-            })?;
-        config.apply_vars();
-        Ok(config)
-    }
+
 }

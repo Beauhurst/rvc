@@ -130,32 +130,111 @@ impl Executor {
             let batches = self.split_into_batches(&steps_to_run);
 
             for batch in batches {
-                let batch_results = self.run_level(&batch).await?;
+                for step in &batch {
+                    self.ensure_step_dependencies_up_to_date(step)?;
+                }
 
-                for result in &batch_results {
-                    if result.success {
-                        if let Some(step) = self.dag.get_step(&result.step_name) {
-                            let wdir = step
-                                .config
-                                .wdir
-                                .as_ref()
-                                .map(|w| self.base_dir.join(w))
-                                .unwrap_or_else(|| self.base_dir.clone());
+                let mut batch_results = self.run_level(&batch).await?;
 
-                            cache_step_source_inputs(step, &self.dag, &wdir, &self.base_dir, self.algorithm)?;
-                            cache_step_outputs(step, &wdir, &self.base_dir, self.algorithm)?;
+                for result in &mut batch_results {
+                    if !result.success {
+                        continue;
+                    }
 
-                            let step_lock = step.create_lock(&wdir, self.algorithm)?;
-                            self.lock.set_step(result.step_name.clone(), step_lock);
+                    if let Some(step) = self.dag.get_step(&result.step_name) {
+                        let wdir = step
+                            .config
+                            .wdir
+                            .as_ref()
+                            .map(|w| self.base_dir.join(w))
+                            .unwrap_or_else(|| self.base_dir.clone());
+
+                        let (missing_outputs, missing_metrics) =
+                            find_missing_declared_artifacts(step, &wdir);
+
+                        if !missing_outputs.is_empty() || !missing_metrics.is_empty() {
+                            let mut parts = Vec::new();
+                            if !missing_outputs.is_empty() {
+                                parts.push(format!("outputs: {}", missing_outputs.join(", ")));
+                            }
+                            if !missing_metrics.is_empty() {
+                                parts.push(format!("metrics: {}", missing_metrics.join(", ")));
+                            }
+
+                            let message = format!(
+                                "Step succeeded but is missing declared artifacts ({})",
+                                parts.join("; ")
+                            );
+                            eprintln!("{} {}: {}", "Error".red(), step.name, message);
+
+                            result.success = false;
+                            result.error = Some(format!("missing declared artifacts: {}", parts.join("; ")));
+                            continue;
                         }
+
+                        cache_step_source_inputs(step, &self.dag, &wdir, &self.base_dir, self.algorithm)?;
+                        cache_step_outputs(step, &wdir, &self.base_dir, self.algorithm)?;
+
+                        let step_lock = step.create_lock(&wdir, self.algorithm)?;
+                        self.lock.set_step(result.step_name.clone(), step_lock);
                     }
                 }
 
+                let batch_failed = batch_results.iter().any(|r| !r.success);
                 results.extend(batch_results);
+                if batch_failed {
+                    return Ok(results);
+                }
             }
         }
 
         Ok(results)
+    }
+
+    fn ensure_step_dependencies_up_to_date(&self, step: &Step) -> Result<()> {
+        for dep_name in self.dag.get_dependencies(&step.name) {
+            let dep_step = self
+                .dag
+                .get_step(dep_name)
+                .ok_or_else(|| RvcError::MissingDependency {
+                    step: step.name.clone(),
+                    dep: dep_name.to_string(),
+                })?;
+
+            let dep_wdir = dep_step
+                .config
+                .wdir
+                .as_ref()
+                .map(|w| self.base_dir.join(w))
+                .unwrap_or_else(|| self.base_dir.clone());
+
+            let missing_dep_outputs: Vec<String> = dep_step
+                .config
+                .outputs
+                .iter()
+                .filter(|(_, output)| !dep_wdir.join(output.path()).exists())
+                .map(|(name, output)| format!("{} ({})", name, output.path()))
+                .collect();
+
+            if !missing_dep_outputs.is_empty() {
+                return Err(RvcError::DependencyNotUpToDate {
+                    step: step.name.clone(),
+                    dep: dep_name.to_string(),
+                    status: format!("missing outputs: {}", missing_dep_outputs.join(", ")),
+                });
+            }
+
+            let dep_status = dep_step.check_status(&self.lock, &self.base_dir, self.algorithm)?;
+            if dep_status.needs_run() {
+                return Err(RvcError::DependencyNotUpToDate {
+                    step: step.name.clone(),
+                    dep: dep_name.to_string(),
+                    status: dep_status.description(),
+                });
+            }
+        }
+
+        Ok(())
     }
 
     /// Split a level's steps into execution batches.
@@ -227,8 +306,8 @@ impl Executor {
             let semaphore = Arc::clone(&semaphore);
             let env_vars = step.env_vars();
 
-            // Ensure output directories exist before running command
-            ensure_output_dirs(step, &wdir)?;
+            // Ensure stale declared artifacts cannot satisfy this run.
+            prepare_declared_artifacts_for_run(step, &wdir, &self.base_dir, self.algorithm)?;
 
             let handle = tokio::spawn(async move {
                 let _permit = semaphore.acquire().await.unwrap();
@@ -284,7 +363,69 @@ fn print_command(
     }
 }
 
-fn ensure_output_dirs(step: &Step, wdir: &Path) -> Result<()> {
+fn prepare_declared_artifacts_for_run(
+    step: &Step,
+    wdir: &Path,
+    base_dir: &Path,
+    algorithm: HashAlgorithm,
+) -> Result<()> {
+    backup_declared_artifacts_to_cache(step, wdir, base_dir, algorithm)?;
+    remove_declared_artifacts(step, wdir)?;
+    ensure_declared_artifact_dirs(step, wdir)?;
+    Ok(())
+}
+
+fn backup_declared_artifacts_to_cache(
+    step: &Step,
+    wdir: &Path,
+    base_dir: &Path,
+    algorithm: HashAlgorithm,
+) -> Result<()> {
+    for (_, output) in &step.config.outputs {
+        cache_path_copy_only(&wdir.join(output.path()), base_dir, algorithm)?;
+    }
+    for (_, metric) in &step.config.metrics {
+        cache_path_copy_only(&wdir.join(metric.path()), base_dir, algorithm)?;
+    }
+    Ok(())
+}
+
+fn remove_declared_artifacts(step: &Step, wdir: &Path) -> Result<()> {
+    for (_, output) in &step.config.outputs {
+        remove_path_if_exists(&wdir.join(output.path()))?;
+    }
+    for (_, metric) in &step.config.metrics {
+        remove_path_if_exists(&wdir.join(metric.path()))?;
+    }
+    Ok(())
+}
+
+fn remove_path_if_exists(path: &Path) -> Result<()> {
+    if !path.exists() {
+        return Ok(());
+    }
+
+    let meta = std::fs::symlink_metadata(path).map_err(|e| RvcError::FileRead {
+        path: path.display().to_string(),
+        source: e,
+    })?;
+
+    if meta.file_type().is_symlink() || meta.is_file() {
+        std::fs::remove_file(path).map_err(|e| RvcError::FileWrite {
+            path: path.display().to_string(),
+            source: e,
+        })?;
+    } else if meta.is_dir() {
+        std::fs::remove_dir_all(path).map_err(|e| RvcError::FileWrite {
+            path: path.display().to_string(),
+            source: e,
+        })?;
+    }
+
+    Ok(())
+}
+
+fn ensure_declared_artifact_dirs(step: &Step, wdir: &Path) -> Result<()> {
     for (_, output) in &step.config.outputs {
         let output_path = wdir.join(output.path());
         if let Some(parent) = output_path.parent() {
@@ -296,6 +437,173 @@ fn ensure_output_dirs(step: &Step, wdir: &Path) -> Result<()> {
             }
         }
     }
+
+    for (_, metric) in &step.config.metrics {
+        let metric_path = wdir.join(metric.path());
+        if let Some(parent) = metric_path.parent() {
+            if !parent.exists() {
+                std::fs::create_dir_all(parent).map_err(|e| RvcError::FileWrite {
+                    path: parent.display().to_string(),
+                    source: e,
+                })?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn find_missing_declared_artifacts(step: &Step, wdir: &Path) -> (Vec<String>, Vec<String>) {
+    let interpolation_vars = build_artifact_interpolation_vars(step);
+
+    let missing_outputs = step
+        .config
+        .outputs
+        .iter()
+        .filter(|(_, output)| !wdir.join(output.path()).exists())
+        .map(|(name, output)| {
+            let display_path = resolve_path_for_display(output.path(), &interpolation_vars);
+            format!("{} ({})", name, display_path)
+        })
+        .collect();
+
+    let missing_metrics = step
+        .config
+        .metrics
+        .iter()
+        .filter(|(_, metric)| !wdir.join(metric.path()).exists())
+        .map(|(name, metric)| {
+            let display_path = resolve_path_for_display(metric.path(), &interpolation_vars);
+            format!("{} ({})", name, display_path)
+        })
+        .collect();
+
+    (missing_outputs, missing_metrics)
+}
+
+fn build_artifact_interpolation_vars(step: &Step) -> IndexMap<String, String> {
+    let mut vars = IndexMap::new();
+
+    for (name, path) in &step.config.inputs {
+        vars.insert(name.clone(), path.clone());
+    }
+    for (name, output) in &step.config.outputs {
+        vars.insert(name.clone(), output.path().to_string());
+    }
+    for (name, value) in &step.config.params {
+        vars.insert(name.clone(), value.clone());
+    }
+    // Metrics are last and only fill missing keys, so a metric like
+    // METRIC: ${METRIC} can still resolve from params/outputs when present.
+    for (name, metric) in &step.config.metrics {
+        vars.entry(name.clone())
+            .or_insert_with(|| metric.path().to_string());
+    }
+
+    vars
+}
+
+fn resolve_path_for_display(path: &str, env_vars: &IndexMap<String, String>) -> String {
+    let mut resolved = path.to_string();
+
+    // Resolve ${NAME} placeholders using step env vars for human-readable errors.
+    for _ in 0..10 {
+        let mut changed = false;
+        for (name, value) in env_vars {
+            let token = format!("${{{}}}", name);
+            if resolved.contains(&token) {
+                let next = resolved.replace(&token, value);
+                if next != resolved {
+                    resolved = next;
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    resolved
+}
+
+fn cache_path_copy_only(target: &Path, base_dir: &Path, algorithm: HashAlgorithm) -> Result<()> {
+    if !target.exists() {
+        return Ok(());
+    }
+
+    if target.is_dir() {
+        cache_directory_copy_only(target, base_dir, algorithm)
+    } else {
+        cache_single_file_copy_only(target, base_dir, algorithm)
+    }
+}
+
+fn cache_single_file_copy_only(file_path: &Path, base_dir: &Path, algorithm: HashAlgorithm) -> Result<()> {
+    let cache_root = base_dir.join(".rvc").join("cache");
+    let hash = hash_path(file_path, algorithm)?;
+    let (prefix, _) = hash.split_at(2.min(hash.len()));
+    let cache_dir = cache_root.join(prefix);
+    let cached = cache_dir.join(&hash);
+
+    std::fs::create_dir_all(&cache_dir).map_err(|e| RvcError::FileWrite {
+        path: cache_dir.display().to_string(),
+        source: e,
+    })?;
+
+    if !cached.exists() {
+        std::fs::copy(file_path, &cached).map_err(|e| RvcError::FileWrite {
+            path: cached.display().to_string(),
+            source: e,
+        })?;
+    }
+
+    Ok(())
+}
+
+fn cache_directory_copy_only(dir_path: &Path, base_dir: &Path, algorithm: HashAlgorithm) -> Result<()> {
+    let cache_root = base_dir.join(".rvc").join("cache");
+    let entries = collect_directory_entries(dir_path, algorithm)?;
+    let dir_hash = hash_path(dir_path, algorithm)?;
+
+    for entry in &entries {
+        let file_path = dir_path.join(&entry.relative_path);
+        let (prefix, _) = entry.hash.split_at(2.min(entry.hash.len()));
+        let cache_dir = cache_root.join(prefix);
+        let cached = cache_dir.join(&entry.hash);
+
+        std::fs::create_dir_all(&cache_dir).map_err(|e| RvcError::FileWrite {
+            path: cache_dir.display().to_string(),
+            source: e,
+        })?;
+
+        if !cached.exists() {
+            std::fs::copy(&file_path, &cached).map_err(|e| RvcError::FileWrite {
+                path: cached.display().to_string(),
+                source: e,
+            })?;
+        }
+    }
+
+    let (prefix, _) = dir_hash.split_at(2.min(dir_hash.len()));
+    let manifest_dir = cache_root.join(prefix);
+    std::fs::create_dir_all(&manifest_dir).map_err(|e| RvcError::FileWrite {
+        path: manifest_dir.display().to_string(),
+        source: e,
+    })?;
+
+    let manifest_path = manifest_dir.join(format!("{}.manifest", dir_hash));
+    let manifest_content = entries
+        .iter()
+        .map(|e| format!("{}\t{}", e.relative_path, e.hash))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    std::fs::write(&manifest_path, &manifest_content).map_err(|e| RvcError::FileWrite {
+        path: manifest_path.display().to_string(),
+        source: e,
+    })?;
+
     Ok(())
 }
 
@@ -454,10 +762,12 @@ fn cache_step_source_inputs(
 }
 
 fn create_cache_link(src: &Path, dst: &Path) -> Result<()> {
-    if try_reflink(src, dst).is_ok() {
+    // Try copy-on-write clone first (fast, space-efficient on APFS/btrfs/XFS)
+    if reflink_copy::reflink(src, dst).is_ok() {
         return Ok(());
     }
 
+    // Fall back to symlink
     if dst.exists() {
         std::fs::remove_file(dst).map_err(|e| RvcError::FileWrite {
             path: dst.display().to_string(),
@@ -465,10 +775,6 @@ fn create_cache_link(src: &Path, dst: &Path) -> Result<()> {
         })?;
     }
 
-    create_symlink(src, dst)
-}
-
-fn create_symlink(src: &Path, dst: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(src, dst).map_err(|e| RvcError::FileWrite {
@@ -482,72 +788,6 @@ fn create_symlink(src: &Path, dst: &Path) -> Result<()> {
         std::os::windows::fs::symlink_file(src, dst).map_err(|e| RvcError::FileWrite {
             path: dst.display().to_string(),
             source: e,
-        })
-    }
-}
-
-fn try_reflink(src: &Path, dst: &Path) -> Result<()> {
-    #[cfg(target_os = "macos")]
-    {
-        use std::ffi::CString;
-        use std::os::unix::ffi::OsStrExt;
-
-        let src_c = CString::new(src.as_os_str().as_bytes()).map_err(|e| RvcError::FileWrite {
-            path: src.display().to_string(),
-            source: std::io::Error::new(std::io::ErrorKind::InvalidInput, e),
-        })?;
-        let dst_c = CString::new(dst.as_os_str().as_bytes()).map_err(|e| RvcError::FileWrite {
-            path: dst.display().to_string(),
-            source: std::io::Error::new(std::io::ErrorKind::InvalidInput, e),
-        })?;
-
-        let result = unsafe { libc::clonefile(src_c.as_ptr(), dst_c.as_ptr(), 0) };
-        if result == 0 {
-            return Ok(());
-        }
-
-        return Err(RvcError::FileWrite {
-            path: dst.display().to_string(),
-            source: std::io::Error::last_os_error(),
-        });
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        use std::fs::OpenOptions;
-        use std::os::unix::io::AsRawFd;
-
-        const FICLONE: libc::c_ulong = 0x40049409;
-
-        let src_file = OpenOptions::new().read(true).open(src).map_err(|e| RvcError::FileRead {
-            path: src.display().to_string(),
-            source: e,
-        })?;
-        let dst_file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .open(dst)
-            .map_err(|e| RvcError::FileWrite {
-                path: dst.display().to_string(),
-                source: e,
-            })?;
-
-        let result = unsafe { libc::ioctl(dst_file.as_raw_fd(), FICLONE, src_file.as_raw_fd()) };
-        if result == 0 {
-            return Ok(());
-        }
-
-        return Err(RvcError::FileWrite {
-            path: dst.display().to_string(),
-            source: std::io::Error::last_os_error(),
-        });
-    }
-
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        Err(RvcError::FileWrite {
-            path: dst.display().to_string(),
-            source: std::io::Error::new(std::io::ErrorKind::Unsupported, "reflink unsupported"),
         })
     }
 }
@@ -669,6 +909,12 @@ pub fn print_status(statuses: &[(String, StepStatus)]) {
             }
             StepStatus::OutputsChanged(outputs) => {
                 format!("{} ({})", "⚡ outputs changed".red(), outputs.join(", "))
+            }
+            StepStatus::MetricsMissing(metrics) => {
+                format!("{} ({})", "✗ metrics missing".red(), metrics.join(", "))
+            }
+            StepStatus::MetricsChanged(metrics) => {
+                format!("{} ({})", "⚡ metrics changed".red(), metrics.join(", "))
             }
         };
 

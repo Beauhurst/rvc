@@ -19,5 +19,5 @@ pub use error::{Result, RvcError};
 pub use executor::{ExecutionResult, Executor};
 pub use hash::HashAlgorithm;
 pub use lock::RvcLock;
-pub use mermaid::{Direction, Edge, EdgeStyle, FlowchartBuilder, Node, NodeShape};
+pub use mermaid::{Direction, Edge, FlowchartBuilder, Node, NodeShape};
 pub use step::{Step, StepStatus};

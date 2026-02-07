@@ -207,3 +207,68 @@ steps:
     assert!(status_out.contains("three"));
     assert!(status_out.contains("up to date"), "{status_out}");
 }
+
+#[test]
+fn e2e_dag_blocks_downstream_when_dependency_not_up_to_date() {
+    let td = TempDir::new().expect("temp dir");
+    let root = td.path();
+
+    let yaml_initial = r#"
+steps:
+  one:
+    cmd: |
+      mkdir -p out
+      echo one > "$ONE"
+    outputs:
+      ONE: out/one.txt
+
+  two:
+    cmd: |
+      mkdir -p out
+      echo "ran" > out/two-ran.txt
+      cat "$ONE_IN" > "$TWO"
+    inputs:
+      ONE_IN: out/one.txt
+    outputs:
+      TWO: out/two.txt
+"#;
+    write_file(root, "rvc.yaml", yaml_initial);
+
+    let (ok, out) = run_rvc(root, &["run"]);
+    assert!(ok, "initial run failed:\n{out}");
+
+    // Freeze upstream and delete its output: dependency is no longer up-to-date.
+    let yaml_frozen = r#"
+steps:
+  one:
+    cmd: |
+      mkdir -p out
+      echo one > "$ONE"
+    frozen: true
+    outputs:
+      ONE: out/one.txt
+
+  two:
+    cmd: |
+      mkdir -p out
+      echo "ran" > out/two-ran.txt
+      cat "$ONE_IN" > "$TWO"
+    inputs:
+      ONE_IN: out/one.txt
+    outputs:
+      TWO: out/two.txt
+"#;
+    write_file(root, "rvc.yaml", yaml_frozen);
+    fs::remove_file(root.join("out/one.txt")).expect("remove upstream output");
+    let _ = fs::remove_file(root.join("out/two-ran.txt"));
+
+    let (ok, out) = run_rvc(root, &["run"]);
+    assert!(!ok, "run should fail when dependency is stale:\n{out}");
+    assert!(out.contains("not up to date"), "{out}");
+    assert!(out.contains("one"), "{out}");
+    assert!(out.contains("two"), "{out}");
+    assert!(
+        !root.join("out/two-ran.txt").exists(),
+        "downstream step should not execute when dependency is stale"
+    );
+}
