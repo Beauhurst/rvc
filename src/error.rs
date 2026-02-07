@@ -39,7 +39,11 @@ pub enum RvcError {
     MissingDependency { step: String, dep: String },
 
     #[error("Dependency '{dep}' for step '{step}' is not up to date: {status}")]
-    DependencyNotUpToDate { step: String, dep: String, status: String },
+    DependencyNotUpToDate {
+        step: String,
+        dep: String,
+        status: String,
+    },
 
     #[error("Configuration file not found: {0}")]
     ConfigNotFound(String),

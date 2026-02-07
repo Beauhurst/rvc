@@ -1,0 +1,116 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["base", "targets", "steps"],
+  "properties": {
+    "base": { "type": "string" },
+    "targets": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1
+    },
+    "steps": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/$defs/metric"
+        }
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "flatRefPayload": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "flatDiffMetric": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "kind": { "const": "flat" }
+      },
+      "patternProperties": {
+        "^(?!kind$).+$": { "$ref": "#/$defs/flatRefPayload" }
+      },
+      "additionalProperties": false
+    },
+    "histogramRefPayload": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": { "type": "string" }
+    },
+    "histogramRows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "oneOf": [
+          { "required": ["bin"] },
+          { "required": ["bin_start", "bin_end"] }
+        ],
+        "properties": {
+          "bin": { "type": "string" },
+          "bin_start": { "type": "string" },
+          "bin_end": { "type": "string" }
+        },
+        "patternProperties": {
+          "^(?!bin$|bin_start$|bin_end$).+$": { "$ref": "#/$defs/histogramRefPayload" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "histogramDiffMetric": {
+      "type": "object",
+      "required": ["kind", "values"],
+      "properties": {
+        "kind": { "const": "histogram" },
+        "values": { "$ref": "#/$defs/histogramRows" }
+      },
+      "additionalProperties": false
+    },
+    "timeseriesSummary": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/flatRefPayload" }
+    },
+    "timeseriesRow": {
+      "type": "object",
+      "minProperties": 2,
+      "properties": {
+        "Δt": { "type": "string" },
+        "time": { "type": "string" }
+      },
+      "additionalProperties": { "$ref": "#/$defs/flatRefPayload" }
+    },
+    "timeseriesDiffMetric": {
+      "type": "object",
+      "required": ["kind", "summary", "values"],
+      "properties": {
+        "kind": { "const": "timeseries" },
+        "summary": { "$ref": "#/$defs/timeseriesSummary" },
+        "values": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/timeseriesRow" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "mixedDiffMetric": {
+      "type": "object",
+      "required": ["kind", "values"],
+      "properties": {
+        "kind": { "const": "mixed" },
+        "values": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
+    "metric": {
+      "oneOf": [
+        { "$ref": "#/$defs/flatDiffMetric" },
+        { "$ref": "#/$defs/histogramDiffMetric" },
+        { "$ref": "#/$defs/timeseriesDiffMetric" },
+        { "$ref": "#/$defs/mixedDiffMetric" }
+      ]
+    }
+  }
+}

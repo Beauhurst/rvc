@@ -204,7 +204,11 @@ fn substitute_vars(s: &str, vars: &IndexMap<String, String>) -> String {
 
 /// Flatten nested YAML values into dot-notation keys
 /// e.g., { data: { RAW: "file.txt" } } becomes { "data.RAW": "file.txt" }
-fn flatten_vars_recursive(value: &serde_yaml::Value, prefix: &str, result: &mut IndexMap<String, String>) {
+fn flatten_vars_recursive(
+    value: &serde_yaml::Value,
+    prefix: &str,
+    result: &mut IndexMap<String, String>,
+) {
     match value {
         serde_yaml::Value::Mapping(map) => {
             for (k, v) in map {
@@ -242,14 +246,14 @@ fn flatten_vars_recursive(value: &serde_yaml::Value, prefix: &str, result: &mut 
 fn flatten_vars(value: &serde_yaml::Value, result: &mut IndexMap<String, String>) {
     // Step 1: Flatten the structure to dot-notation
     flatten_vars_recursive(value, "", result);
-    
+
     // Step 2: Resolve variable references within the flattened values
     // Keep iterating until no more substitutions are made (handles chained references)
     let max_iterations = 100; // Prevent infinite loops from circular references
     for _ in 0..max_iterations {
         let mut changed = false;
         let current_vars = result.clone();
-        
+
         for value in result.values_mut() {
             let new_value = substitute_vars(value, &current_vars);
             if new_value != *value {
@@ -257,7 +261,7 @@ fn flatten_vars(value: &serde_yaml::Value, result: &mut IndexMap<String, String>
                 changed = true;
             }
         }
-        
+
         if !changed {
             break;
         }
@@ -387,14 +391,8 @@ steps:
             prepare.inputs.get("RAW_DATA"),
             Some(&"data/raw.csv".to_string())
         );
-        assert_eq!(
-            prepare.outputs["PREPARED"].path(),
-            "data/prepared.csv"
-        );
-        assert_eq!(
-            prepare.params.get("MODE"),
-            Some(&"fast".to_string())
-        );
+        assert_eq!(prepare.outputs["PREPARED"].path(), "data/prepared.csv");
+        assert_eq!(prepare.params.get("MODE"), Some(&"fast".to_string()));
 
         // Check deps
         let train = &config.steps["train"];
@@ -493,13 +491,10 @@ steps:
       REPORT: ${output.REPORT}
 "#;
         let config = RvcConfig::from_str(yaml, "<test>").unwrap();
-        
+
         let prepare = &config.steps["prepare"];
         assert_eq!(prepare.cmd, "cat data/raw.txt > data/prepared.txt");
-        assert_eq!(
-            prepare.inputs.get("RAW"),
-            Some(&"data/raw.txt".to_string())
-        );
+        assert_eq!(prepare.inputs.get("RAW"), Some(&"data/raw.txt".to_string()));
         assert_eq!(prepare.outputs["PREPARED"].path(), "data/prepared.txt");
 
         let report = &config.steps["report"];
@@ -539,7 +534,7 @@ steps:
       REPORT: ${paths.output.REPORT}
 "#;
         let config = RvcConfig::from_str(yaml, "<test>").unwrap();
-        
+
         // Check that nested interpolation worked
         let prepare = &config.steps["prepare"];
         assert_eq!(
@@ -574,6 +569,4 @@ impl RvcConfig {
         config.apply_vars();
         Ok(config)
     }
-
-
 }

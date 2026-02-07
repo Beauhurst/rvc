@@ -1,0 +1,99 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["steps"],
+  "properties": {
+    "steps": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/$defs/metric"
+        }
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "scalar": {
+      "oneOf": [
+        { "type": "number" },
+        { "type": "string" },
+        { "type": "boolean" },
+        { "type": "null" }
+      ]
+    },
+    "flatMetric": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "kind": { "const": "flat" }
+      },
+      "additionalProperties": { "$ref": "#/$defs/scalar" }
+    },
+    "timeseriesMetric": {
+      "type": "object",
+      "required": ["kind", "count", "values"],
+      "properties": {
+        "kind": { "const": "timeseries" },
+        "count": { "type": "integer", "minimum": 0 },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["timestamp"],
+            "properties": { "timestamp": { "type": "string" } },
+            "additionalProperties": { "$ref": "#/$defs/scalar" }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "histogramMetric": {
+      "type": "object",
+      "required": ["kind", "values"],
+      "properties": {
+        "kind": { "const": "histogram" },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "oneOf": [
+              {
+                "required": ["bin"],
+                "properties": { "bin": { "type": "string" } },
+                "additionalProperties": { "$ref": "#/$defs/scalar" }
+              },
+              {
+                "required": ["bin_start", "bin_end"],
+                "properties": {
+                  "bin_start": { "type": "string" },
+                  "bin_end": { "type": "string" }
+                },
+                "additionalProperties": { "$ref": "#/$defs/scalar" }
+              }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "textMetric": {
+      "type": "object",
+      "required": ["kind", "content"],
+      "properties": {
+        "kind": { "const": "text" },
+        "content": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "metric": {
+      "oneOf": [
+        { "$ref": "#/$defs/flatMetric" },
+        { "$ref": "#/$defs/timeseriesMetric" },
+        { "$ref": "#/$defs/histogramMetric" },
+        { "$ref": "#/$defs/textMetric" }
+      ]
+    }
+  }
+}

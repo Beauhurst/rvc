@@ -97,6 +97,14 @@ pub enum Commands {
         /// Show timestamps instead of time deltas in timeseries
         #[arg(long)]
         timestamps: bool,
+
+        /// Force showing deltas in diff output
+        #[arg(long, conflicts_with = "no_deltas")]
+        deltas: bool,
+
+        /// Hide deltas in diff output
+        #[arg(long, conflicts_with = "deltas")]
+        no_deltas: bool,
     },
 }
 

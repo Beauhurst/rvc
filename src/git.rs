@@ -1,6 +1,5 @@
 //! Git integration helpers for metric diffs.
 
-use crate::config::RvcConfig;
 use crate::metrics::MetricContent;
 use git2::{ObjectType, Repository, StatusOptions};
 use indexmap::IndexMap;
@@ -18,7 +17,9 @@ impl GitState {
         let repo = open_repo(repo_dir)?;
 
         let mut status_opts = StatusOptions::new();
-        status_opts.include_untracked(true).recurse_untracked_dirs(true);
+        status_opts
+            .include_untracked(true)
+            .recurse_untracked_dirs(true);
         let statuses = repo.statuses(Some(&mut status_opts)).ok()?;
         let has_uncommitted = statuses.iter().any(|e| !e.status().is_empty());
 
@@ -73,7 +74,9 @@ pub fn read_file_from_ref(repo_dir: &Path, git_ref: &str, file_path: &str) -> Op
         return None;
     }
     let blob = repo.find_blob(entry.id()).ok()?;
-    std::str::from_utf8(blob.content()).ok().map(|s| s.to_string())
+    std::str::from_utf8(blob.content())
+        .ok()
+        .map(|s| s.to_string())
 }
 
 /// Read rvc.lock from a git ref.
@@ -81,7 +84,10 @@ pub fn read_lock_from_ref(repo_dir: &Path, git_ref: &str) -> Option<String> {
     read_file_from_ref(repo_dir, git_ref, "rvc.lock")
 }
 
-/// Read metrics from a git ref using lock + config (for wdir resolution).
+/// Read metrics from a git ref.
+///
+/// Metric file paths are resolved from lockfile data alone
+/// (`StepLock.wdir` + metric path), so `rvc.yaml` is not required.
 pub fn read_metrics_from_ref(
     repo_dir: &Path,
     git_ref: &str,
@@ -108,7 +114,10 @@ pub fn read_metrics_from_ref(
     let lock_ref_path = if config_rel_dir.as_os_str().is_empty() {
         "rvc.lock".to_string()
     } else {
-        config_rel_dir.join("rvc.lock").to_string_lossy().to_string()
+        config_rel_dir
+            .join("rvc.lock")
+            .to_string_lossy()
+            .to_string()
     };
     let lock_content = match read_file_from_ref(&git_root, git_ref, &lock_ref_path) {
         Some(c) => c,
@@ -119,28 +128,14 @@ pub fn read_metrics_from_ref(
         Err(_) => return all_metrics,
     };
 
-    let config_ref_path = config_rel.to_string_lossy().to_string();
-    let config_content = match read_file_from_ref(&git_root, git_ref, &config_ref_path) {
-        Some(c) => c,
-        None => return all_metrics,
-    };
-    let config = match RvcConfig::from_str(&config_content, &config_ref_path) {
-        Ok(c) => c,
-        Err(_) => return all_metrics,
-    };
-
     for (step_name, step_lock) in &lock.steps {
-        let step_config = match config.steps.get(step_name) {
-            Some(s) => s,
-            None => continue,
-        };
         if step_lock.metrics.is_empty() {
             continue;
         }
 
-        let wdir = step_config
+        let wdir = step_lock
             .wdir
-            .as_ref()
+            .as_deref()
             .map(Path::new)
             .unwrap_or_else(|| Path::new(""));
         let base_dir = config_rel_dir.join(wdir);

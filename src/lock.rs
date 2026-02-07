@@ -28,6 +28,12 @@ fn default_version() -> String {
 pub struct StepLock {
     pub cmd: String,
 
+    /// Working directory for the step (relative to config dir).
+    /// Stored so historical metric diffs can resolve metric paths
+    /// without re-reading rvc.yaml from that git ref.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wdir: Option<String>,
+
     /// Named input data files (keyed by env var name)
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub inputs: IndexMap<String, FileLock>,
@@ -158,6 +164,7 @@ steps:
 
         let prepare = &lock.steps["prepare"];
         assert_eq!(prepare.cmd, "python prepare.py");
+        assert_eq!(prepare.wdir, None);
         assert_eq!(prepare.inputs.len(), 1);
         assert_eq!(prepare.inputs["RAW_DATA"].path, "data/raw.csv");
         assert_eq!(prepare.inputs["RAW_DATA"].hash, "abc123");
@@ -174,6 +181,7 @@ steps:
             "test".to_string(),
             StepLock {
                 cmd: "echo hello".to_string(),
+                wdir: Some("subdir".to_string()),
                 inputs: IndexMap::new(),
                 deps: IndexMap::new(),
                 outputs: {
@@ -197,6 +205,7 @@ steps:
         assert!(yaml.contains("test:"));
         assert!(yaml.contains("echo hello"));
         assert!(yaml.contains("OUTPUT:"));
+        assert!(yaml.contains("wdir: subdir"));
         assert!(yaml.contains("params:"));
         assert!(yaml.contains("MODE:"));
     }

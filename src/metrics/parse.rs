@@ -1,8 +1,8 @@
 //! Parsing functions for different metric formats.
 
 use super::types::{
-    FlatMetrics, Histogram, HistogramBin, MetricContent, MetricFormat, MetricValue, ParsedMetric,
-    Timeseries, TimeseriesPoint, TIMESTAMP_KEYS, TIMESTAMP_KEYS_EXACT,
+    BinLabel, FlatMetrics, Histogram, HistogramBin, MetricContent, MetricFormat, MetricValue,
+    ParsedMetric, Timeseries, TimeseriesPoint, TIMESTAMP_KEYS, TIMESTAMP_KEYS_EXACT,
 };
 use indexmap::IndexMap;
 
@@ -11,7 +11,14 @@ pub fn parse_metric(data: &MetricContent) -> Option<ParsedMetric> {
     match data.format {
         MetricFormat::Json => parse_json_metric(&data.content),
         MetricFormat::Ndjson => parse_ndjson_metric(&data.content),
-        MetricFormat::Yaml => parse_yaml_metric(&data.content),
+        MetricFormat::Yaml => {
+            // Convert YAML to JSON and reuse the JSON parser, avoiding
+            // a parallel set of YAML-specific parsing functions.
+            let yaml_val: serde_yaml::Value = serde_yaml::from_str(&data.content).ok()?;
+            let json_val: serde_json::Value = serde_json::to_value(yaml_val).ok()?;
+            let json_str = serde_json::to_string(&json_val).ok()?;
+            parse_json_metric(&json_str)
+        }
         MetricFormat::Csv => parse_csv_metric(&data.content),
         MetricFormat::Text => None,
     }
@@ -30,7 +37,7 @@ fn histogram_to_flat(hist: &Histogram) -> FlatMetrics {
     let mut flat = FlatMetrics::new();
     for bin in &hist.bins {
         for (k, v) in &bin.values {
-            flat.insert(format!("{}.{}", bin.label, k), v.clone());
+            flat.insert(format!("{}.{}", bin.label.display(), k), v.clone());
         }
     }
     flat
@@ -136,7 +143,7 @@ fn try_parse_json_histogram(arr: &[serde_json::Value]) -> Option<Histogram> {
     for item in arr {
         let obj = item.as_object()?;
         let label = if let Some(bin) = obj.get("bin") {
-            json_value_to_string(bin)
+            BinLabel::Single(json_value_to_string(bin))
         } else {
             let start = obj
                 .get("bin_start")
@@ -146,7 +153,7 @@ fn try_parse_json_histogram(arr: &[serde_json::Value]) -> Option<Histogram> {
                 .get("bin_end")
                 .map(json_value_to_string)
                 .unwrap_or_else(|| "?".to_string());
-            format!("{}..{}", start, end)
+            BinLabel::Range { start, end }
         };
 
         let mut values = IndexMap::new();
@@ -257,185 +264,6 @@ fn flatten_json(prefix: &str, value: &serde_json::Value, out: &mut FlatMetrics) 
             out.insert(prefix.to_string(), MetricValue::String(b.to_string()));
         }
         serde_json::Value::Null => {}
-    }
-}
-
-// ============================================================================
-// YAML parsing
-// ============================================================================
-
-fn parse_yaml_metric(content: &str) -> Option<ParsedMetric> {
-    let value: serde_yaml::Value = serde_yaml::from_str(content).ok()?;
-
-    if let serde_yaml::Value::Sequence(arr) = &value {
-        if let Some(hist) = try_parse_yaml_histogram(arr) {
-            return Some(ParsedMetric::Histogram(hist));
-        }
-        if let Some(ts) = try_parse_yaml_timeseries(arr) {
-            return Some(ParsedMetric::Timeseries(ts));
-        }
-    }
-
-    Some(ParsedMetric::Flat(yaml_to_flat(&value)))
-}
-
-fn try_parse_yaml_histogram(arr: &[serde_yaml::Value]) -> Option<Histogram> {
-    if arr.is_empty() {
-        return None;
-    }
-
-    let first = arr.first()?.as_mapping()?;
-    let has_bin = first.contains_key(&serde_yaml::Value::String("bin".to_string()));
-    let has_bin_start = first.contains_key(&serde_yaml::Value::String("bin_start".to_string()));
-    let has_bin_end = first.contains_key(&serde_yaml::Value::String("bin_end".to_string()));
-
-    if !has_bin && !(has_bin_start && has_bin_end) {
-        return None;
-    }
-
-    let mut bins = Vec::new();
-    for item in arr {
-        let obj = item.as_mapping()?;
-        let label = if let Some(bin) = obj.get(&serde_yaml::Value::String("bin".to_string())) {
-            yaml_value_to_string(bin)
-        } else {
-            let start = obj
-                .get(&serde_yaml::Value::String("bin_start".to_string()))
-                .map(yaml_value_to_string)
-                .unwrap_or_else(|| "?".to_string());
-            let end = obj
-                .get(&serde_yaml::Value::String("bin_end".to_string()))
-                .map(yaml_value_to_string)
-                .unwrap_or_else(|| "?".to_string());
-            format!("{}..{}", start, end)
-        };
-
-        let mut values = IndexMap::new();
-        for (k, v) in obj {
-            let key_str = k.as_str()?;
-            if key_str == "bin" || key_str == "bin_start" || key_str == "bin_end" {
-                continue;
-            }
-            values.insert(key_str.to_string(), yaml_value_to_metric(v));
-        }
-        bins.push(HistogramBin { label, values });
-    }
-
-    Some(Histogram { bins })
-}
-
-fn try_parse_yaml_timeseries(arr: &[serde_yaml::Value]) -> Option<Timeseries> {
-    if arr.is_empty() {
-        return None;
-    }
-
-    let first = arr.first()?.as_mapping()?;
-    let ts_key = TIMESTAMP_KEYS
-        .iter()
-        .chain(TIMESTAMP_KEYS_EXACT.iter())
-        .find(|&k| first.contains_key(&serde_yaml::Value::String(k.to_string())))?;
-
-    let mut points = Vec::with_capacity(arr.len());
-    for item in arr {
-        let obj = item.as_mapping()?;
-        let ts_yaml_key = serde_yaml::Value::String(ts_key.to_string());
-        let timestamp = obj.get(&ts_yaml_key)?.as_str()?.to_string();
-
-        let mut values = IndexMap::new();
-        for (k, v) in obj {
-            let key_str = k.as_str()?;
-            if key_str != *ts_key {
-                values.insert(key_str.to_string(), yaml_value_to_metric(v));
-            }
-        }
-
-        points.push(TimeseriesPoint { timestamp, values });
-    }
-
-    Some(Timeseries { points })
-}
-
-fn yaml_value_to_metric(v: &serde_yaml::Value) -> MetricValue {
-    match v {
-        serde_yaml::Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                MetricValue::Int(i)
-            } else if let Some(f) = n.as_f64() {
-                MetricValue::Float(f)
-            } else {
-                MetricValue::String(n.to_string())
-            }
-        }
-        serde_yaml::Value::String(s) => parse_value(s),
-        _ => MetricValue::String(format!("{:?}", v)),
-    }
-}
-
-fn yaml_value_to_string(v: &serde_yaml::Value) -> String {
-    match v {
-        serde_yaml::Value::String(s) => s.clone(),
-        serde_yaml::Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                i.to_string()
-            } else if let Some(f) = n.as_f64() {
-                f.to_string()
-            } else {
-                n.to_string()
-            }
-        }
-        _ => format!("{:?}", v),
-    }
-}
-
-fn yaml_to_flat(value: &serde_yaml::Value) -> FlatMetrics {
-    let mut metrics = FlatMetrics::new();
-    flatten_yaml("", value, &mut metrics);
-    metrics
-}
-
-fn flatten_yaml(prefix: &str, value: &serde_yaml::Value, out: &mut FlatMetrics) {
-    match value {
-        serde_yaml::Value::Mapping(map) => {
-            for (k, v) in map {
-                let key_str = match k {
-                    serde_yaml::Value::String(s) => s.clone(),
-                    _ => continue,
-                };
-                let key = if prefix.is_empty() {
-                    key_str
-                } else {
-                    format!("{}.{}", prefix, key_str)
-                };
-                flatten_yaml(&key, v, out);
-            }
-        }
-        serde_yaml::Value::Sequence(arr) => {
-            out.insert(
-                if prefix.is_empty() {
-                    "length".to_string()
-                } else {
-                    format!("{}.length", prefix)
-                },
-                MetricValue::Int(arr.len() as i64),
-            );
-        }
-        serde_yaml::Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                out.insert(prefix.to_string(), MetricValue::Int(i));
-            } else if let Some(f) = n.as_f64() {
-                out.insert(prefix.to_string(), MetricValue::Float(f));
-            }
-        }
-        serde_yaml::Value::String(s) => {
-            out.insert(prefix.to_string(), parse_value(s));
-        }
-        serde_yaml::Value::Bool(b) => {
-            out.insert(prefix.to_string(), MetricValue::String(b.to_string()));
-        }
-        serde_yaml::Value::Null => {}
-        serde_yaml::Value::Tagged(t) => {
-            flatten_yaml(prefix, &t.value, out);
-        }
     }
 }
 
@@ -556,13 +384,13 @@ fn parse_csv_histogram(headers: &[String], mut reader: csv::Reader<&[u8]>) -> Op
     for result in reader.records() {
         let record = result.ok()?;
         let label = if let Some(idx) = bin_idx {
-            record.get(idx).unwrap_or("").to_string()
+            BinLabel::Single(record.get(idx).unwrap_or("").to_string())
         } else if let (Some(start_idx), Some(end_idx)) = (bin_start_idx, bin_end_idx) {
-            let start = record.get(start_idx).unwrap_or("");
-            let end = record.get(end_idx).unwrap_or("");
-            format!("{}..{}", start, end)
+            let start = record.get(start_idx).unwrap_or("").to_string();
+            let end = record.get(end_idx).unwrap_or("").to_string();
+            BinLabel::Range { start, end }
         } else {
-            String::new()
+            BinLabel::Single(String::new())
         };
 
         let mut values = IndexMap::new();
@@ -616,7 +444,10 @@ fn parse_csv_timeseries_inner(
     }
 }
 
-fn parse_csv_flat_inner(headers: &[String], mut reader: csv::Reader<&[u8]>) -> Option<ParsedMetric> {
+fn parse_csv_flat_inner(
+    headers: &[String],
+    mut reader: csv::Reader<&[u8]>,
+) -> Option<ParsedMetric> {
     let mut metrics = FlatMetrics::new();
 
     for result in reader.records() {

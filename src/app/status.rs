@@ -1,5 +1,5 @@
-use anyhow::{Context, Result};
 use crate::{Executor, RvcConfig, RvcLock};
+use anyhow::{Context, Result};
 use std::path::Path;
 
 pub(super) fn run_status(
@@ -14,8 +14,10 @@ pub(super) fn run_status(
     let algorithm = config.algorithm();
     let lock = RvcLock::load(lock_path).with_context(|| "Failed to load rvc.lock")?;
 
-    let executor = Executor::new(&config, lock, base_dir, algorithm, false, false, false, false)
-        .with_context(|| "Failed to initialize executor")?;
+    let executor = Executor::new(
+        &config, lock, base_dir, algorithm, false, false, false, false,
+    )
+    .with_context(|| "Failed to initialize executor")?;
 
     let mut statuses = executor.check_status()?;
 

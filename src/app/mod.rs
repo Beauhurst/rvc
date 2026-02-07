@@ -1,5 +1,5 @@
-use anyhow::Result;
 use crate::{Cli, Commands};
+use anyhow::Result;
 use std::path::Path;
 
 mod dag;
@@ -56,6 +56,8 @@ pub async fn run(cli: Cli) -> Result<()> {
             yaml,
             markdown,
             timestamps,
+            deltas,
+            no_deltas,
         } => {
             if (json as u8 + yaml as u8 + markdown as u8) > 1 {
                 return Err(anyhow::anyhow!(
@@ -63,6 +65,14 @@ pub async fn run(cli: Cli) -> Result<()> {
                 ));
             }
             if diff || !refs.is_empty() {
+                let show_deltas = if deltas {
+                    Some(true)
+                } else if no_deltas {
+                    Some(false)
+                } else {
+                    None
+                };
+
                 metrics::run_metrics_diff(
                     &cli.file,
                     &base_dir,
@@ -74,18 +84,11 @@ pub async fn run(cli: Cli) -> Result<()> {
                     points,
                     all,
                     timestamps,
+                    show_deltas,
                 )?;
             } else {
                 metrics::run_metrics(
-                    &cli.file,
-                    &base_dir,
-                    &steps,
-                    json,
-                    yaml,
-                    markdown,
-                    points,
-                    all,
-                    timestamps,
+                    &cli.file, &base_dir, &steps, json, yaml, markdown, points, all, timestamps,
                 )?;
             }
         }

@@ -1,0 +1,74 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "RVC pipeline config (rvc.yaml)",
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "enum": ["md5", "sha256", "blake2b"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "vars": {},
+    "steps": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/step"
+      }
+    }
+  },
+  "required": ["steps"],
+  "additionalProperties": false,
+  "$defs": {
+    "output": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "object",
+          "properties": {
+            "path": { "type": "string", "minLength": 1 },
+            "persist": { "type": "boolean" }
+          },
+          "required": ["path"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "step": {
+      "type": "object",
+      "properties": {
+        "cmd": { "type": "string", "minLength": 1 },
+        "wdir": { "type": "string", "minLength": 1 },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "deps": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "outputs": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/output" }
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "frozen": { "type": "boolean" },
+        "always_changed": { "type": "boolean" },
+        "sequential": { "type": "boolean" }
+      },
+      "required": ["cmd"],
+      "additionalProperties": false
+    }
+  }
+}

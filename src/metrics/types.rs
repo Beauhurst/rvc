@@ -44,7 +44,11 @@ impl MetricFormat {
         // Try CSV before YAML (YAML would match timestamps with colons)
         if lines.len() >= 2 {
             let first_cols = lines[0].split(',').count();
-            if first_cols >= 2 && lines[1..].iter().all(|l| l.split(',').count() == first_cols) {
+            if first_cols >= 2
+                && lines[1..]
+                    .iter()
+                    .all(|l| l.split(',').count() == first_cols)
+            {
                 return MetricFormat::Csv;
             }
         }
@@ -57,7 +61,11 @@ impl MetricFormat {
                     let key = l[..colon_pos].trim();
                     !key.is_empty()
                         && !key.contains('T')
-                        && !key.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(true)
+                        && !key
+                            .chars()
+                            .next()
+                            .map(|c| c.is_ascii_digit())
+                            .unwrap_or(true)
                 } else {
                     false
                 }
@@ -233,10 +241,34 @@ pub enum ParsedMetric {
     Histogram(Histogram),
 }
 
+/// How a histogram bin is labelled in the source data.
+#[derive(Debug, Clone)]
+pub enum BinLabel {
+    /// A single label (from a `bin` key/column), e.g. `"0..10"` or `"young"`.
+    Single(String),
+    /// A range (from `bin_start`/`bin_end` keys/columns).
+    Range { start: String, end: String },
+}
+
+impl BinLabel {
+    /// Display string used in plain-text/markdown tables.
+    pub fn display(&self) -> String {
+        match self {
+            BinLabel::Single(s) => s.clone(),
+            BinLabel::Range { start, end } => format!("{}..{}", start, end),
+        }
+    }
+
+    /// True when the source used `bin_start`/`bin_end`.
+    pub fn is_range(&self) -> bool {
+        matches!(self, BinLabel::Range { .. })
+    }
+}
+
 /// Histogram bin.
 #[derive(Debug, Clone)]
 pub struct HistogramBin {
-    pub label: String,
+    pub label: BinLabel,
     pub values: IndexMap<String, MetricValue>,
 }
 

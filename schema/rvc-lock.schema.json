@@ -1,0 +1,61 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "RVC lock file (rvc.lock)",
+  "type": "object",
+  "properties": {
+    "version": { "type": "string" },
+    "algorithm": {
+      "type": "string",
+      "enum": ["md5", "sha256", "blake2b"]
+    },
+    "steps": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/stepLock"
+      }
+    }
+  },
+  "required": ["steps"],
+  "additionalProperties": false,
+  "$defs": {
+    "fileLock": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "hash": { "type": "string", "minLength": 1 },
+        "size": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["path", "hash"],
+      "additionalProperties": false
+    },
+    "stepLock": {
+      "type": "object",
+      "properties": {
+        "cmd": { "type": "string", "minLength": 1 },
+        "wdir": { "type": "string", "minLength": 1 },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/fileLock" }
+        },
+        "deps": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/fileLock" }
+        },
+        "outputs": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/fileLock" }
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/fileLock" }
+        }
+      },
+      "required": ["cmd"],
+      "additionalProperties": false
+    }
+  }
+}

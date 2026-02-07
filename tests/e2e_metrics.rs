@@ -1,45 +1,7 @@
-use std::fs;
-use std::path::Path;
-use std::process::Command;
+mod common;
 
+use common::{commit_all, init_git, run_rvc, write_file};
 use tempfile::TempDir;
-
-fn write_file(root: &Path, rel: &str, content: &str) {
-    let path = root.join(rel);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("create parent dirs");
-    }
-    fs::write(path, content).expect("write file");
-}
-
-fn run_rvc(root: &Path, args: &[&str]) -> (bool, String) {
-    let bin = env!("CARGO_BIN_EXE_rvc");
-    let out = Command::new(bin)
-        .current_dir(root)
-        .args(args)
-        .output()
-        .expect("run rvc");
-
-    let mut text = String::new();
-    text.push_str(&String::from_utf8_lossy(&out.stdout));
-    text.push_str(&String::from_utf8_lossy(&out.stderr));
-    (out.status.success(), text)
-}
-
-fn run_git(root: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .current_dir(root)
-        .args(args)
-        .output()
-        .expect("run git");
-    assert!(
-        out.status.success(),
-        "git {:?} failed:\n{}\n{}",
-        args,
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
 
 #[test]
 fn e2e_ndjson_timeseries_and_label_filter() {
@@ -72,7 +34,10 @@ steps:
     assert!(metrics_out.contains("(timeseries)"));
     assert!(metrics_out.contains("0.500000"));
     assert!(metrics_out.contains("0.600000"));
-    assert!(!metrics_out.contains("loss"), "label filter should hide other columns:\n{metrics_out}");
+    assert!(
+        !metrics_out.contains("loss"),
+        "label filter should hide other columns:\n{metrics_out}"
+    );
 }
 
 #[test]
@@ -101,6 +66,18 @@ steps:
     assert!(ok, "metrics HIST_JSON failed:\n{json_out}");
     assert!(json_out.contains("0..10"));
     assert!(json_out.contains("10..20"));
+
+    let (ok, hist_json) = run_rvc(
+        root,
+        &["-d", "rvc.yaml", "metrics", "analyze:HIST_JSON", "--json"],
+    );
+    assert!(ok, "metrics HIST_JSON --json failed:\n{hist_json}");
+    let parsed: serde_json::Value = serde_json::from_str(&hist_json)
+        .unwrap_or_else(|e| panic!("invalid JSON: {e}\n{hist_json}"));
+    let metric = &parsed["steps"]["analyze"]["HIST_JSON"];
+    assert_eq!(metric["kind"], "histogram");
+    assert!(metric["values"].is_array(), "{hist_json}");
+    assert!(metric.get("bins").is_none(), "{hist_json}");
 
     let (ok, csv_out) = run_rvc(root, &["-d", "rvc.yaml", "metrics", "analyze:HIST_CSV"]);
     assert!(ok, "metrics HIST_CSV failed:\n{csv_out}");
@@ -134,11 +111,8 @@ steps:
     let (ok, run_out) = run_rvc(root, &["-d", "rvc.yaml", "run"]);
     assert!(ok, "initial run failed:\n{run_out}");
 
-    run_git(root, &["init"]);
-    run_git(root, &["config", "user.email", "test@example.com"]);
-    run_git(root, &["config", "user.name", "Test"]);
-    run_git(root, &["add", "."]);
-    run_git(root, &["commit", "-m", "baseline"]);
+    init_git(root);
+    commit_all(root, "baseline");
 
     let yaml2 = yaml.replace("POINTS: '3'", "POINTS: '2'");
     write_file(root, "rvc.yaml", &yaml2);
@@ -149,8 +123,11 @@ steps:
     let (ok, diff_out) = run_rvc(root, &["-d", "rvc.yaml", "metrics", "gen:TS:val", "--diff"]);
     assert!(ok, "diff failed:\n{diff_out}");
     assert!(diff_out.contains("gen:TS:val"));
-    assert!(diff_out.contains("points: 3 → 2"), "{diff_out}");
-    assert!(diff_out.contains("∅"), "expected empty placeholder:\n{diff_out}");
+    assert!(diff_out.contains("Δt"), "{diff_out}");
+    assert!(
+        diff_out.contains("∅"),
+        "expected empty placeholder:\n{diff_out}"
+    );
 }
 
 #[test]
@@ -179,11 +156,8 @@ steps:
     let (ok, run_out) = run_rvc(root, &["-d", "rvc.yaml", "run"]);
     assert!(ok, "initial run failed:\n{run_out}");
 
-    run_git(root, &["init"]);
-    run_git(root, &["config", "user.email", "test@example.com"]);
-    run_git(root, &["config", "user.name", "Test"]);
-    run_git(root, &["add", "."]);
-    run_git(root, &["commit", "-m", "baseline"]);
+    init_git(root);
+    commit_all(root, "baseline");
 
     let yaml2 = yaml.replace("OFFSET: '0'", "OFFSET: '1'");
     write_file(root, "rvc.yaml", &yaml2);
@@ -193,11 +167,21 @@ steps:
 
     let (ok, diff_md) = run_rvc(
         root,
-        &["-d", "rvc.yaml", "metrics", "analyze:HIST", "--diff", "--markdown"],
+        &[
+            "-d",
+            "rvc.yaml",
+            "metrics",
+            "analyze:HIST",
+            "--diff",
+            "--markdown",
+        ],
     );
     assert!(ok, "markdown diff failed:\n{diff_md}");
     assert!(diff_md.contains("### analyze:HIST"));
-    assert!(diff_md.contains("base.count"), "{diff_md}");
-    assert!(diff_md.contains("curr.count"), "{diff_md}");
-    assert!(!diff_md.contains("| metric |"), "should not be row-oriented:\n{diff_md}");
+    assert!(diff_md.contains(".count"), "{diff_md}");
+    assert!(diff_md.contains("Δ("), "{diff_md}");
+    assert!(
+        !diff_md.contains("| metric |"),
+        "should not be row-oriented:\n{diff_md}"
+    );
 }

@@ -1,30 +1,9 @@
+mod common;
+
+use common::{run_rvc, write_file};
 use std::fs;
 use std::path::Path;
-use std::process::Command;
-
 use tempfile::TempDir;
-
-fn write_file(root: &Path, rel: &str, content: &str) {
-    let path = root.join(rel);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("create parent dirs");
-    }
-    fs::write(path, content).expect("write file");
-}
-
-fn run_rvc(root: &Path, args: &[&str]) -> (bool, String) {
-    let bin = env!("CARGO_BIN_EXE_rvc");
-    let out = Command::new(bin)
-        .current_dir(root)
-        .args(args)
-        .output()
-        .expect("run rvc");
-
-    let mut text = String::new();
-    text.push_str(&String::from_utf8_lossy(&out.stdout));
-    text.push_str(&String::from_utf8_lossy(&out.stderr));
-    (out.status.success(), text)
-}
 
 #[test]
 fn e2e_cli_status_run_and_dag() {
@@ -102,7 +81,10 @@ steps:
 
     let (ok, out) = run_rvc(root, &["metrics", "--json", "--yaml"]);
     assert!(!ok, "expected failure when combining output modes");
-    assert!(out.contains("Choose only one of --json, --yaml, or --markdown"), "{out}");
+    assert!(
+        out.contains("Choose only one of --json, --yaml, or --markdown"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -137,9 +119,11 @@ steps:
 
 /// Parse a timestamp file written by our test steps (float seconds).
 fn read_timestamp(root: &Path, file: &str) -> f64 {
-    let content = fs::read_to_string(root.join(file))
-        .unwrap_or_else(|e| panic!("read {file}: {e}"));
-    content.trim().parse::<f64>()
+    let content =
+        fs::read_to_string(root.join(file)).unwrap_or_else(|e| panic!("read {file}: {e}"));
+    content
+        .trim()
+        .parse::<f64>()
         .unwrap_or_else(|e| panic!("parse {file} ({:?}): {e}", content.trim()))
 }
 
@@ -199,9 +183,9 @@ steps:
     assert!(ok, "run failed:\n{out}");
 
     let a_start = read_timestamp(root, "out/a_start");
-    let a_end   = read_timestamp(root, "out/a_end");
+    let a_end = read_timestamp(root, "out/a_end");
     let b_start = read_timestamp(root, "out/b_start");
-    let b_end   = read_timestamp(root, "out/b_end");
+    let b_end = read_timestamp(root, "out/b_end");
 
     assert!(
         ranges_overlap(a_start, a_end, b_start, b_end),
@@ -256,11 +240,11 @@ steps:
     assert!(ok, "run failed:\n{out}");
 
     let a_start = read_timestamp(root, "out/a_start");
-    let a_end   = read_timestamp(root, "out/a_end");
+    let a_end = read_timestamp(root, "out/a_end");
     let b_start = read_timestamp(root, "out/b_start");
-    let b_end   = read_timestamp(root, "out/b_end");
+    let b_end = read_timestamp(root, "out/b_end");
     let c_start = read_timestamp(root, "out/c_start");
-    let c_end   = read_timestamp(root, "out/c_end");
+    let c_end = read_timestamp(root, "out/c_end");
 
     // b (sequential) must not overlap with a
     assert!(
@@ -318,9 +302,9 @@ steps:
     assert!(ok, "run --no-parallel failed:\n{out}");
 
     let a_start = read_timestamp(root, "out/a_start");
-    let a_end   = read_timestamp(root, "out/a_end");
+    let a_end = read_timestamp(root, "out/a_end");
     let b_start = read_timestamp(root, "out/b_start");
-    let b_end   = read_timestamp(root, "out/b_end");
+    let b_end = read_timestamp(root, "out/b_end");
 
     assert!(
         !ranges_overlap(a_start, a_end, b_start, b_end),
@@ -389,7 +373,10 @@ steps:
     write_file(root, "rvc.yaml", yaml);
 
     let (ok, run_out) = run_rvc(root, &["run"]);
-    assert!(!ok, "run should fail when declared artifacts are missing:\n{run_out}");
+    assert!(
+        !ok,
+        "run should fail when declared artifacts are missing:\n{run_out}"
+    );
     assert!(run_out.contains("missing declared artifacts"), "{run_out}");
     assert!(run_out.contains("EXPECTED_OUT"), "{run_out}");
     assert!(run_out.contains("EXPECTED_METRIC"), "{run_out}");
@@ -419,7 +406,10 @@ steps:
 
     let cache_root = root.join(".rvc/cache");
     let before_cache_files = count_files_recursive(&cache_root);
-    assert_eq!(before_cache_files, 0, "persisted outputs should not be cached after normal run");
+    assert_eq!(
+        before_cache_files, 0,
+        "persisted outputs should not be cached after normal run"
+    );
 
     let yaml_v2 = r#"
 steps:
@@ -435,7 +425,10 @@ steps:
     write_file(root, "rvc.yaml", yaml_v2);
 
     let (ok, out2) = run_rvc(root, &["run"]);
-    assert!(!ok, "second run should fail because REPORT was not recreated:\n{out2}");
+    assert!(
+        !ok,
+        "second run should fail because REPORT was not recreated:\n{out2}"
+    );
     assert!(out2.contains("missing declared artifacts"), "{out2}");
     assert!(out2.contains("REPORT"), "{out2}");
 
@@ -488,7 +481,10 @@ steps:
     write_file(root, "rvc.yaml", yaml);
 
     let (ok, out) = run_rvc(root, &["run"]);
-    assert!(!ok, "run should fail because step a misses declared output:\n{out}");
+    assert!(
+        !ok,
+        "run should fail because step a misses declared output:\n{out}"
+    );
     assert!(out.contains("missing declared artifacts"), "{out}");
 
     assert!(root.join("out/a-ran.txt").exists(), "step a should run");

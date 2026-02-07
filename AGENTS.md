@@ -43,6 +43,14 @@ These rules exist to keep the codebase from drifting into accidental complexity.
 - When the same data must be rendered in multiple formats (terminal, markdown, JSON, YAML), factor the *data assembly* into a shared path and keep only the *serialisation* format-specific. Two functions that compute the same deltas, iterate the same samples, and build the same column lists but differ only in `push_str` vs `builder.push_record` are a maintenance hazard.
 - The pattern to follow: one function produces a format-neutral intermediate (e.g. a `Vec<Row>`), then thin format functions consume it.
 
+### Metrics diff pipeline contract
+
+- Keep metrics diffing as a strict 3-stage pipeline: **load** (refs/working tree), **compute** (format-neutral diff model), **render** (plain/markdown/JSON/YAML).
+- Diff computation must have a single entry path. In the current code, that path is `compute_metric_diffs()` + `build_multi_ref_table()` in `src/app/metrics.rs`.
+- Renderers must be serialization-only. They may not resample, recompute deltas, or rebuild comparison tables.
+- If a new output format is added, it must consume the existing format-neutral diff model; do not add a parallel diff implementation.
+- Any behavior differences (2-way vs multi-way defaults, mixed-kind fallback, per-kind table shape) must be explicitly documented in code comments near the decision point and covered by e2e tests.
+
 ### One concept, one place
 
 - Avoid parallel implementations of the same idea. If `Dag::build()` already constructs `Vec<Step>` from config, don't also have a free `load_steps()` that does the same thing.
@@ -91,8 +99,8 @@ High-level module boundaries:
 - `src/metrics.rs` + `src/metrics/`:
   - `types.rs`: metric domain types/format detection
   - `parse.rs`: JSON/NDJSON/YAML/CSV parsing
-  - `format.rs`: rendering/serialization helpers
-  - `diff.rs`: diffing/resampling/delta computation
+  - `format.rs`: single-metric rendering/serialization (plain, markdown, JSON)
+  - `diff.rs`: multi-way resampling, alignment, delta computation
 - `src/git.rs`: git/ref utilities for diff baselines.
 - `src/lock.rs`: lockfile model and persistence.
 - `src/hash.rs`: hashing and file/directory fingerprinting.

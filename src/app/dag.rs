@@ -1,6 +1,6 @@
+use crate::{Dag, RvcConfig};
 use anyhow::{Context, Result};
 use colored::Colorize;
-use crate::{Dag, RvcConfig};
 use std::fs;
 use std::path::Path;
 
@@ -18,8 +18,7 @@ pub(super) fn run_dag(
 
     match output {
         Some(path) => {
-            fs::write(&path, &mermaid)
-                .with_context(|| format!("Failed to write to {}", path))?;
+            fs::write(&path, &mermaid).with_context(|| format!("Failed to write to {}", path))?;
             println!("{} {}", "Wrote DAG to".green(), path);
         }
         None => {

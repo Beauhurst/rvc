@@ -66,7 +66,10 @@ impl Executor {
 
         // Second pass: propagate upstream changes based on dependency graph
         for step in self.dag.topological_sort() {
-            let status = statuses_by_name.get(&step.name).cloned().unwrap_or(StepStatus::NewStep);
+            let status = statuses_by_name
+                .get(&step.name)
+                .cloned()
+                .unwrap_or(StepStatus::NewStep);
             if matches!(status, StepStatus::UpToDate) {
                 let upstream_changed: Vec<String> = self
                     .dag
@@ -82,8 +85,10 @@ impl Executor {
                     .collect();
 
                 if !upstream_changed.is_empty() {
-                    statuses_by_name
-                        .insert(step.name.clone(), StepStatus::UpstreamChanged(upstream_changed));
+                    statuses_by_name.insert(
+                        step.name.clone(),
+                        StepStatus::UpstreamChanged(upstream_changed),
+                    );
                 }
             }
         }
@@ -168,11 +173,18 @@ impl Executor {
                             eprintln!("{} {}: {}", "Error".red(), step.name, message);
 
                             result.success = false;
-                            result.error = Some(format!("missing declared artifacts: {}", parts.join("; ")));
+                            result.error =
+                                Some(format!("missing declared artifacts: {}", parts.join("; ")));
                             continue;
                         }
 
-                        cache_step_source_inputs(step, &self.dag, &wdir, &self.base_dir, self.algorithm)?;
+                        cache_step_source_inputs(
+                            step,
+                            &self.dag,
+                            &wdir,
+                            &self.base_dir,
+                            self.algorithm,
+                        )?;
                         cache_step_outputs(step, &wdir, &self.base_dir, self.algorithm)?;
 
                         let step_lock = step.create_lock(&wdir, self.algorithm)?;
@@ -193,13 +205,13 @@ impl Executor {
 
     fn ensure_step_dependencies_up_to_date(&self, step: &Step) -> Result<()> {
         for dep_name in self.dag.get_dependencies(&step.name) {
-            let dep_step = self
-                .dag
-                .get_step(dep_name)
-                .ok_or_else(|| RvcError::MissingDependency {
-                    step: step.name.clone(),
-                    dep: dep_name.to_string(),
-                })?;
+            let dep_step =
+                self.dag
+                    .get_step(dep_name)
+                    .ok_or_else(|| RvcError::MissingDependency {
+                        step: step.name.clone(),
+                        dep: dep_name.to_string(),
+                    })?;
 
             let dep_wdir = dep_step
                 .config
@@ -276,7 +288,14 @@ impl Executor {
                     .unwrap_or_else(|| self.base_dir.clone());
                 let env_vars = step.env_vars();
 
-                print_command(&step.name, &step.config.cmd, &wdir, &env_vars, self.verbose, true);
+                print_command(
+                    &step.name,
+                    &step.config.cmd,
+                    &wdir,
+                    &env_vars,
+                    self.verbose,
+                    true,
+                );
 
                 results.push(ExecutionResult {
                     step_name: step.name.clone(),
@@ -382,10 +401,10 @@ fn backup_declared_artifacts_to_cache(
     algorithm: HashAlgorithm,
 ) -> Result<()> {
     for (_, output) in &step.config.outputs {
-        cache_path_copy_only(&wdir.join(output.path()), base_dir, algorithm)?;
+        cache_path(&wdir.join(output.path()), base_dir, algorithm, CacheMode::CopyOnly)?;
     }
     for (_, metric) in &step.config.metrics {
-        cache_path_copy_only(&wdir.join(metric.path()), base_dir, algorithm)?;
+        cache_path(&wdir.join(metric.path()), base_dir, algorithm, CacheMode::CopyOnly)?;
     }
     Ok(())
 }
@@ -527,19 +546,28 @@ fn resolve_path_for_display(path: &str, env_vars: &IndexMap<String, String>) -> 
     resolved
 }
 
-fn cache_path_copy_only(target: &Path, base_dir: &Path, algorithm: HashAlgorithm) -> Result<()> {
+/// Whether to replace the original with a cache link after copying.
+#[derive(Clone, Copy)]
+enum CacheMode {
+    /// Copy to cache only (backup), leave original in place.
+    CopyOnly,
+    /// Copy to cache, then replace original with a link.
+    CopyAndLink,
+}
+
+fn cache_path(target: &Path, base_dir: &Path, algorithm: HashAlgorithm, mode: CacheMode) -> Result<()> {
     if !target.exists() {
         return Ok(());
     }
 
     if target.is_dir() {
-        cache_directory_copy_only(target, base_dir, algorithm)
+        cache_directory(target, base_dir, algorithm, mode)
     } else {
-        cache_single_file_copy_only(target, base_dir, algorithm)
+        cache_single_file(target, base_dir, algorithm, mode)
     }
 }
 
-fn cache_single_file_copy_only(file_path: &Path, base_dir: &Path, algorithm: HashAlgorithm) -> Result<()> {
+fn cache_single_file(file_path: &Path, base_dir: &Path, algorithm: HashAlgorithm, mode: CacheMode) -> Result<()> {
     let cache_root = base_dir.join(".rvc").join("cache");
     let hash = hash_path(file_path, algorithm)?;
     let (prefix, _) = hash.split_at(2.min(hash.len()));
@@ -558,10 +586,18 @@ fn cache_single_file_copy_only(file_path: &Path, base_dir: &Path, algorithm: Has
         })?;
     }
 
+    if matches!(mode, CacheMode::CopyAndLink) {
+        std::fs::remove_file(file_path).map_err(|e| RvcError::FileWrite {
+            path: file_path.display().to_string(),
+            source: e,
+        })?;
+        create_cache_link(&cached, file_path)?;
+    }
+
     Ok(())
 }
 
-fn cache_directory_copy_only(dir_path: &Path, base_dir: &Path, algorithm: HashAlgorithm) -> Result<()> {
+fn cache_directory(dir_path: &Path, base_dir: &Path, algorithm: HashAlgorithm, mode: CacheMode) -> Result<()> {
     let cache_root = base_dir.join(".rvc").join("cache");
     let entries = collect_directory_entries(dir_path, algorithm)?;
     let dir_hash = hash_path(dir_path, algorithm)?;
@@ -604,107 +640,18 @@ fn cache_directory_copy_only(dir_path: &Path, base_dir: &Path, algorithm: HashAl
         source: e,
     })?;
 
+    if matches!(mode, CacheMode::CopyAndLink) {
+        std::fs::remove_dir_all(dir_path).map_err(|e| RvcError::FileWrite {
+            path: dir_path.display().to_string(),
+            source: e,
+        })?;
+        restore_directory(dir_path, &manifest_content, &cache_root)?;
+    }
+
     Ok(())
 }
 
-fn cache_path(target: &Path, base_dir: &Path, algorithm: HashAlgorithm) -> Result<()> {
-    if !target.exists() {
-        return Ok(());
-    }
-
-    if target.is_dir() {
-        cache_directory(target, base_dir, algorithm)
-    } else {
-        cache_single_file(target, base_dir, algorithm)
-    }
-}
-
-fn cache_single_file(file_path: &Path, base_dir: &Path, algorithm: HashAlgorithm) -> Result<()> {
-    let cache_root = base_dir.join(".rvc").join("cache");
-    let hash = hash_path(file_path, algorithm)?;
-    let (prefix, _) = hash.split_at(2.min(hash.len()));
-    let cache_dir = cache_root.join(prefix);
-    let cached = cache_dir.join(&hash);
-
-    std::fs::create_dir_all(&cache_dir).map_err(|e| RvcError::FileWrite {
-        path: cache_dir.display().to_string(),
-        source: e,
-    })?;
-
-    if !cached.exists() {
-        std::fs::copy(file_path, &cached).map_err(|e| RvcError::FileWrite {
-            path: cached.display().to_string(),
-            source: e,
-        })?;
-    }
-
-    std::fs::remove_file(file_path).map_err(|e| RvcError::FileWrite {
-        path: file_path.display().to_string(),
-        source: e,
-    })?;
-
-    create_cache_link(&cached, file_path)
-}
-
-fn cache_directory(dir_path: &Path, base_dir: &Path, algorithm: HashAlgorithm) -> Result<()> {
-    let cache_root = base_dir.join(".rvc").join("cache");
-    let entries = collect_directory_entries(dir_path, algorithm)?;
-    let dir_hash = hash_path(dir_path, algorithm)?;
-
-    // Cache each individual file
-    for entry in &entries {
-        let file_path = dir_path.join(&entry.relative_path);
-        let (prefix, _) = entry.hash.split_at(2.min(entry.hash.len()));
-        let cache_dir = cache_root.join(prefix);
-        let cached = cache_dir.join(&entry.hash);
-
-        std::fs::create_dir_all(&cache_dir).map_err(|e| RvcError::FileWrite {
-            path: cache_dir.display().to_string(),
-            source: e,
-        })?;
-
-        if !cached.exists() {
-            std::fs::copy(&file_path, &cached).map_err(|e| RvcError::FileWrite {
-                path: cached.display().to_string(),
-                source: e,
-            })?;
-        }
-    }
-
-    // Write manifest alongside cached files using the same prefix structure
-    let (prefix, _) = dir_hash.split_at(2.min(dir_hash.len()));
-    let manifest_dir = cache_root.join(prefix);
-    std::fs::create_dir_all(&manifest_dir).map_err(|e| RvcError::FileWrite {
-        path: manifest_dir.display().to_string(),
-        source: e,
-    })?;
-
-    let manifest_path = manifest_dir.join(format!("{}.manifest", dir_hash));
-    let manifest_content = entries
-        .iter()
-        .map(|e| format!("{}\t{}", e.relative_path, e.hash))
-        .collect::<Vec<_>>()
-        .join("\n");
-
-    std::fs::write(&manifest_path, &manifest_content).map_err(|e| RvcError::FileWrite {
-        path: manifest_path.display().to_string(),
-        source: e,
-    })?;
-
-    // Remove original directory and recreate with links
-    std::fs::remove_dir_all(dir_path).map_err(|e| RvcError::FileWrite {
-        path: dir_path.display().to_string(),
-        source: e,
-    })?;
-
-    restore_directory(&dir_path, &manifest_content, &cache_root)
-}
-
-fn restore_directory(
-    dir: &Path,
-    manifest_content: &str,
-    cache_root: &Path,
-) -> Result<()> {
+fn restore_directory(dir: &Path, manifest_content: &str, cache_root: &Path) -> Result<()> {
     for line in manifest_content.lines() {
         let mut parts = line.splitn(2, '\t');
         let rel_path = parts.next().unwrap_or("");
@@ -741,7 +688,7 @@ fn cache_step_outputs(
         if output.persist() {
             continue;
         }
-        cache_path(&wdir.join(output.path()), base_dir, algorithm)?;
+        cache_path(&wdir.join(output.path()), base_dir, algorithm, CacheMode::CopyAndLink)?;
     }
     Ok(())
 }
@@ -755,7 +702,7 @@ fn cache_step_source_inputs(
 ) -> Result<()> {
     for (_, path) in &step.config.inputs {
         if dag.is_source_path(path) {
-            cache_path(&wdir.join(path), base_dir, algorithm)?;
+            cache_path(&wdir.join(path), base_dir, algorithm, CacheMode::CopyAndLink)?;
         }
     }
     Ok(())

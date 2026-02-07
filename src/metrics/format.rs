@@ -8,18 +8,18 @@ use tabled::settings::Style;
 /// Format metrics for display (raw content).
 pub fn format_metric(step_name: &str, metric_name: &str, data: &MetricContent) -> String {
     let mut out = String::new();
-    out.push_str(&format!("{}:{} ({})\n", step_name, metric_name, format_name(data.format)));
+    out.push_str(&format!(
+        "{}:{} ({})\n",
+        step_name,
+        metric_name,
+        data.format.name()
+    ));
 
     for line in data.content.lines() {
         out.push_str(&format!("  {}\n", line));
     }
 
     out
-}
-
-/// Format parsed metrics (flat or timeseries).
-pub fn format_parsed_metric(step_name: &str, metric_name: &str, parsed: &ParsedMetric) -> String {
-    format_parsed_metric_with_options(step_name, metric_name, parsed, 12, false, false)
 }
 
 /// Format parsed metrics with options.
@@ -67,9 +67,14 @@ fn format_histogram(step_name: &str, metric_name: &str, hist: &Histogram) -> Str
     builder.push_record(header);
 
     for bin in &hist.bins {
-        let mut row = vec![bin.label.clone()];
+        let mut row = vec![bin.label.display()];
         for col in &columns {
-            row.push(bin.values.get(col).map(|v| v.to_string()).unwrap_or_default());
+            row.push(
+                bin.values
+                    .get(col)
+                    .map(|v| v.to_string())
+                    .unwrap_or_default(),
+            );
         }
         builder.push_record(row);
     }
@@ -111,9 +116,14 @@ fn histogram_markdown(hist: &Histogram) -> String {
     builder.push_record(header);
 
     for bin in &hist.bins {
-        let mut row = vec![bin.label.clone()];
+        let mut row = vec![bin.label.display()];
         for col in &columns {
-            row.push(bin.values.get(col).map(|v| v.to_string()).unwrap_or_default());
+            row.push(
+                bin.values
+                    .get(col)
+                    .map(|v| v.to_string())
+                    .unwrap_or_default(),
+            );
         }
         builder.push_record(row);
     }
@@ -136,7 +146,11 @@ fn timeseries_markdown(
     show_all: bool,
     show_timestamps: bool,
 ) -> String {
-    let start_ts = ts.points.first().map(|p| p.timestamp.as_str()).unwrap_or("");
+    let start_ts = ts
+        .points
+        .first()
+        .map(|p| p.timestamp.as_str())
+        .unwrap_or("");
     let end_ts = ts.points.last().map(|p| p.timestamp.as_str()).unwrap_or("");
     let duration = match (parse_timestamp(start_ts), parse_timestamp(end_ts)) {
         (Some(s), Some(e)) => format_timedelta(e - s),
@@ -174,8 +188,15 @@ fn timeseries_rows(
     let columns = ts.columns();
     headers.extend(columns.iter().map(|c| c.to_string()));
 
-    let summary = if show_all { ts.all() } else { ts.summary(points) };
-    let start_time = ts.points.first().and_then(|p| parse_timestamp(&p.timestamp));
+    let summary = if show_all {
+        ts.all()
+    } else {
+        ts.summary(points)
+    };
+    let start_time = ts
+        .points
+        .first()
+        .and_then(|p| parse_timestamp(&p.timestamp));
 
     let mut rows = Vec::new();
     for (_idx, point_opt) in &summary {
@@ -190,7 +211,11 @@ fn timeseries_rows(
                 let mut row = Vec::new();
                 row.push(display_ts);
                 for col in &columns {
-                    let val = point.values.get(col).map(|v| v.to_string()).unwrap_or_default();
+                    let val = point
+                        .values
+                        .get(col)
+                        .map(|v| v.to_string())
+                        .unwrap_or_default();
                     row.push(val);
                 }
                 rows.push(row);
@@ -202,53 +227,53 @@ fn timeseries_rows(
 }
 
 /// Convert parsed metrics to JSON for output.
-pub fn parsed_metric_to_json(
-    parsed: &ParsedMetric,
-    points: usize,
-    show_all: bool,
-) -> serde_json::Value {
+pub fn parsed_metric_to_json(parsed: &ParsedMetric) -> serde_json::Value {
     match parsed {
         ParsedMetric::Flat(metrics) => {
             let map: serde_json::Map<String, serde_json::Value> = metrics
                 .iter()
                 .map(|(k, v)| (k.clone(), metric_value_to_json(v)))
                 .collect();
-            serde_json::json!({
-                "kind": "flat",
-                "values": serde_json::Value::Object(map)
-            })
+            serde_json::Value::Object(map)
         }
         ParsedMetric::Timeseries(ts) => {
-            let points_data = if show_all { ts.all() } else { ts.summary(points) };
             let mut entries = Vec::new();
-            for (_idx, point_opt) in points_data {
-                match point_opt {
-                    None => entries.push(serde_json::json!({"gap": true})),
-                    Some(point) => {
-                        let mut obj = serde_json::Map::new();
-                        obj.insert(
-                            "timestamp".to_string(),
-                            serde_json::Value::String(point.timestamp.clone()),
-                        );
-                        for (k, v) in &point.values {
-                            obj.insert(k.clone(), metric_value_to_json(v));
-                        }
-                        entries.push(serde_json::Value::Object(obj));
-                    }
+            for point in &ts.points {
+                let mut obj = serde_json::Map::new();
+                obj.insert(
+                    "timestamp".to_string(),
+                    serde_json::Value::String(point.timestamp.clone()),
+                );
+                for (k, v) in &point.values {
+                    obj.insert(k.clone(), metric_value_to_json(v));
                 }
+                entries.push(serde_json::Value::Object(obj));
             }
             serde_json::json!({
                 "kind": "timeseries",
                 "count": ts.points.len(),
-                "columns": ts.columns(),
-                "points": entries
+                "values": entries
             })
         }
         ParsedMetric::Histogram(hist) => {
             let mut bins = Vec::new();
             for bin in &hist.bins {
                 let mut obj = serde_json::Map::new();
-                obj.insert("bin".to_string(), serde_json::Value::String(bin.label.clone()));
+                match &bin.label {
+                    super::types::BinLabel::Single(s) => {
+                        obj.insert("bin".to_string(), serde_json::Value::String(s.clone()));
+                    }
+                    super::types::BinLabel::Range { start, end } => {
+                        obj.insert(
+                            "bin_start".to_string(),
+                            serde_json::Value::String(start.clone()),
+                        );
+                        obj.insert(
+                            "bin_end".to_string(),
+                            serde_json::Value::String(end.clone()),
+                        );
+                    }
+                }
                 for (k, v) in &bin.values {
                     obj.insert(k.clone(), metric_value_to_json(v));
                 }
@@ -256,7 +281,7 @@ pub fn parsed_metric_to_json(
             }
             serde_json::json!({
                 "kind": "histogram",
-                "bins": bins
+                "values": bins
             })
         }
     }
@@ -304,7 +329,7 @@ pub fn filter_parsed_metric(parsed: &ParsedMetric, labels: &[String]) -> ParsedM
                     }
                 }
                 bins.push(HistogramBin {
-                    label: bin.label.clone(),
+                    label: bin.label.clone(), // BinLabel derives Clone
                     values,
                 });
             }
@@ -336,11 +361,6 @@ pub fn format_flat_metrics(step_name: &str, metric_name: &str, metrics: &FlatMet
     out
 }
 
-/// Format timeseries with summary.
-pub fn format_timeseries(step_name: &str, metric_name: &str, ts: &Timeseries) -> String {
-    format_timeseries_with_options(step_name, metric_name, ts, 12, false, false)
-}
-
 /// Format timeseries with configurable options.
 pub fn format_timeseries_with_options(
     step_name: &str,
@@ -351,7 +371,11 @@ pub fn format_timeseries_with_options(
     show_timestamps: bool,
 ) -> String {
     let mut out = String::new();
-    let start_ts = ts.points.first().map(|p| p.timestamp.as_str()).unwrap_or("");
+    let start_ts = ts
+        .points
+        .first()
+        .map(|p| p.timestamp.as_str())
+        .unwrap_or("");
     let end_ts = ts.points.last().map(|p| p.timestamp.as_str()).unwrap_or("");
     let duration = match (parse_timestamp(start_ts), parse_timestamp(end_ts)) {
         (Some(s), Some(e)) => format_timedelta(e - s),
@@ -369,7 +393,11 @@ pub fn format_timeseries_with_options(
     }
 
     let columns = ts.columns();
-    let summary = if show_all { ts.all() } else { ts.summary(points) };
+    let summary = if show_all {
+        ts.all()
+    } else {
+        ts.summary(points)
+    };
 
     let time_header = if show_timestamps { "timestamp" } else { "Δt" };
     out.push_str(&format!("  {:>32}", time_header));
@@ -487,6 +515,4 @@ pub(crate) fn truncate(s: &str, max: usize) -> String {
     }
 }
 
-pub(crate) fn format_name(format: MetricFormat) -> &'static str {
-    format.name()
-}
+

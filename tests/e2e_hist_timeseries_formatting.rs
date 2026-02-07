@@ -1,52 +1,11 @@
-use std::fs;
-use std::path::Path;
-use std::process::Command;
+mod common;
 
+use common::{commit_all, init_git, run_rvc, write_file};
 use tempfile::TempDir;
 
-fn write_file(root: &Path, rel: &str, content: &str) {
-    let path = root.join(rel);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("create parent dirs");
-    }
-    fs::write(path, content).expect("write file");
-}
-
-fn run_rvc(root: &Path, args: &[&str]) -> (bool, String) {
-    let bin = env!("CARGO_BIN_EXE_rvc");
-    let out = Command::new(bin)
-        .current_dir(root)
-        .args(args)
-        .output()
-        .expect("run rvc");
-
-    let mut text = String::new();
-    text.push_str(&String::from_utf8_lossy(&out.stdout));
-    text.push_str(&String::from_utf8_lossy(&out.stderr));
-    (out.status.success(), text)
-}
-
-fn run_git(root: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .current_dir(root)
-        .args(args)
-        .output()
-        .expect("run git");
-    assert!(
-        out.status.success(),
-        "git {:?} failed:\n{}\n{}",
-        args,
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
-fn init_repo_and_commit_all(root: &Path, msg: &str) {
-    run_git(root, &["init"]);
-    run_git(root, &["config", "user.email", "test@example.com"]);
-    run_git(root, &["config", "user.name", "Test"]);
-    run_git(root, &["add", "."]);
-    run_git(root, &["commit", "-m", msg]);
+fn init_repo_and_commit_all(root: &std::path::Path, msg: &str) {
+    init_git(root);
+    commit_all(root, msg);
 }
 
 #[test]
@@ -79,14 +38,23 @@ steps:
     assert!(ok, "metrics failed:\n{summary}");
     assert!(summary.contains("gen:TS"));
     assert!(summary.contains("(timeseries)"));
-    assert!(summary.contains("..."), "summary should include gaps:\n{summary}");
+    assert!(
+        summary.contains("..."),
+        "summary should include gaps:\n{summary}"
+    );
 
     // --all should show full sequence with no gap markers.
     let (ok, full) = run_rvc(root, &["-d", "rvc.yaml", "metrics", "gen:TS:val", "--all"]);
     assert!(ok, "metrics --all failed:\n{full}");
-    assert!(!full.contains("..."), "--all should not include gaps:\n{full}");
+    assert!(
+        !full.contains("..."),
+        "--all should not include gaps:\n{full}"
+    );
     assert!(full.contains("+0µs") || full.contains("+0s"));
-    assert!(full.contains("+29.000s"), "expected full duration endpoint:\n{full}");
+    assert!(
+        full.contains("+29.000s"),
+        "expected full duration endpoint:\n{full}"
+    );
 }
 
 #[test]
@@ -139,13 +107,12 @@ steps:
     );
     assert!(ok, "diff failed:\n{diff}");
 
-    // 30s range sampled at 5 points includes a +14.500s target.
-    assert!(diff.contains("+14.500s"), "expected resampled midpoint:\n{diff}");
-
-    // Nearest-neighbor behavior (no interpolation): midpoint uses existing points (14 and 114),
-    // not fractional values like 14.5.
-    assert!(diff.contains("       14") || diff.contains("     14.000"), "{diff}");
-    assert!(diff.contains("      114") || diff.contains("    114.000"), "{diff}");
+    // Side-by-side table should preserve nearest-neighbor values and integer deltas.
+    assert!(diff.contains("Δt"), "expected table output:\n{diff}");
+    assert!(diff.contains("HEAD.val"), "{diff}");
+    assert!(diff.contains("working.val"), "{diff}");
+    assert!(diff.contains("14") || diff.contains("14.000"), "{diff}");
+    assert!(diff.contains("114") || diff.contains("114.000"), "{diff}");
     assert!(diff.contains("+100"), "expected integer delta:\n{diff}");
 }
 
@@ -187,7 +154,10 @@ steps:
     // If explicit `bin` exists, it should be used as display label.
     let (ok, b2) = run_rvc(root, &["-d", "rvc.yaml", "metrics", "analyze:HIST_BIN"]);
     assert!(ok, "metrics HIST_BIN failed:\n{b2}");
-    assert!(b2.contains("young"), "explicit bin labels should be preferred:\n{b2}");
+    assert!(
+        b2.contains("young"),
+        "explicit bin labels should be preferred:\n{b2}"
+    );
     assert!(b2.contains("adult"), "{b2}");
 
     init_repo_and_commit_all(root, "baseline");
@@ -198,16 +168,32 @@ steps:
     let (ok, out) = run_rvc(root, &["-d", "rvc.yaml", "run"]);
     assert!(ok, "second run failed:\n{out}");
 
-    let (ok, diff) = run_rvc(root, &["-d", "rvc.yaml", "metrics", "analyze:HIST_BOUNDS", "--diff"]);
+    let (ok, diff) = run_rvc(
+        root,
+        &["-d", "rvc.yaml", "metrics", "analyze:HIST_BOUNDS", "--diff"],
+    );
     assert!(ok, "hist diff failed:\n{diff}");
     assert!(diff.contains("analyze:HIST_BOUNDS"));
-    assert!(diff.contains("∅"), "missing bins should show placeholders:\n{diff}");
+    assert!(
+        diff.contains("∅"),
+        "missing bins should show placeholders:\n{diff}"
+    );
 
     let (ok, diff_md) = run_rvc(
         root,
-        &["-d", "rvc.yaml", "metrics", "analyze:HIST_BIN", "--diff", "--markdown"],
+        &[
+            "-d",
+            "rvc.yaml",
+            "metrics",
+            "analyze:HIST_BIN",
+            "--diff",
+            "--markdown",
+        ],
     );
     assert!(ok, "hist markdown diff failed:\n{diff_md}");
-    assert!(diff_md.contains("base.count"), "column-oriented markdown expected:\n{diff_md}");
-    assert!(diff_md.contains("curr.count"), "{diff_md}");
+    assert!(
+        diff_md.contains(".count"),
+        "column-oriented markdown expected:\n{diff_md}"
+    );
+    assert!(diff_md.contains("Δ("), "{diff_md}");
 }

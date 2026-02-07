@@ -76,7 +76,8 @@ impl Dag {
             }
         }
 
-        let all_output_paths: HashSet<String> = output_to_step.keys().map(|s| s.to_string()).collect();
+        let all_output_paths: HashSet<String> =
+            output_to_step.keys().map(|s| s.to_string()).collect();
 
         let dag = Self {
             steps,

@@ -1,6 +1,6 @@
+use crate::{Executor, RvcConfig, RvcLock};
 use anyhow::{Context, Result};
 use colored::Colorize;
-use crate::{Executor, RvcConfig, RvcLock};
 use std::path::Path;
 
 pub(super) async fn run_pipeline(

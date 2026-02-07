@@ -1,30 +1,8 @@
+mod common;
+
+use common::{run_rvc, write_file};
 use std::fs;
-use std::path::Path;
-use std::process::Command;
-
 use tempfile::TempDir;
-
-fn write_file(root: &Path, rel: &str, content: &str) {
-    let path = root.join(rel);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("create parent dirs");
-    }
-    fs::write(path, content).expect("write file");
-}
-
-fn run_rvc(root: &Path, args: &[&str]) -> (bool, String) {
-    let bin = env!("CARGO_BIN_EXE_rvc");
-    let out = Command::new(bin)
-        .current_dir(root)
-        .args(args)
-        .output()
-        .expect("run rvc");
-
-    let mut text = String::new();
-    text.push_str(&String::from_utf8_lossy(&out.stdout));
-    text.push_str(&String::from_utf8_lossy(&out.stderr));
-    (out.status.success(), text)
-}
 
 #[test]
 fn e2e_dag_edges_from_inputs_and_deps() {
@@ -145,12 +123,18 @@ steps:
 
     write_file(root, "rvc.yaml", yaml);
 
-    let (ok, out) = run_rvc(root, &["dag", "--direction", "left-right", "--output", "graph.md"]);
+    let (ok, out) = run_rvc(
+        root,
+        &["dag", "--direction", "left-right", "--output", "graph.md"],
+    );
     assert!(ok, "dag --output failed:\n{out}");
     assert!(out.contains("Wrote DAG to"), "{out}");
 
     let graph = fs::read_to_string(root.join("graph.md")).expect("read graph file");
-    assert!(graph.contains("flowchart LR"), "direction should be LR:\n{graph}");
+    assert!(
+        graph.contains("flowchart LR"),
+        "direction should be LR:\n{graph}"
+    );
     assert!(graph.contains("a"));
     assert!(graph.contains("b"));
 }

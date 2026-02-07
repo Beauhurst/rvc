@@ -78,7 +78,10 @@ mod tests {
 
     #[test]
     fn test_detect_csv() {
-        assert_eq!(MetricFormat::detect("a,b,c\n1,2,3\n4,5,6"), MetricFormat::Csv);
+        assert_eq!(
+            MetricFormat::detect("a,b,c\n1,2,3\n4,5,6"),
+            MetricFormat::Csv
+        );
     }
 
     #[test]
@@ -99,8 +102,9 @@ mod tests {
 
     #[test]
     fn test_parse_nested_json() {
-        let data =
-            MetricContent::from_content(r#"{"train": {"loss": 0.1}, "val": {"loss": 0.2}}"#.to_string());
+        let data = MetricContent::from_content(
+            r#"{"train": {"loss": 0.1}, "val": {"loss": 0.2}}"#.to_string(),
+        );
         let flat = parse_flat(&data).unwrap();
         assert_eq!(flat.get("train.loss"), Some(&MetricValue::Float(0.1)));
         assert_eq!(flat.get("val.loss"), Some(&MetricValue::Float(0.2)));
@@ -108,7 +112,8 @@ mod tests {
 
     #[test]
     fn test_parse_csv_flat() {
-        let data = MetricContent::from_content("metric,value\naccuracy,0.95\nloss,0.05".to_string());
+        let data =
+            MetricContent::from_content("metric,value\naccuracy,0.95\nloss,0.05".to_string());
         let flat = parse_flat(&data).unwrap();
         assert_eq!(flat.get("accuracy"), Some(&MetricValue::Float(0.95)));
         assert_eq!(flat.get("loss"), Some(&MetricValue::Float(0.05)));
@@ -116,8 +121,9 @@ mod tests {
 
     #[test]
     fn test_parse_csv_multi_column() {
-        let data =
-            MetricContent::from_content("metric,min,max\naccuracy,0.90,0.95\nloss,0.01,0.05".to_string());
+        let data = MetricContent::from_content(
+            "metric,min,max\naccuracy,0.90,0.95\nloss,0.01,0.05".to_string(),
+        );
         let flat = parse_flat(&data).unwrap();
         assert_eq!(flat.get("accuracy.min"), Some(&MetricValue::Float(0.90)));
         assert_eq!(flat.get("accuracy.max"), Some(&MetricValue::Float(0.95)));

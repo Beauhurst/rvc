@@ -1,5 +1,4 @@
 /// A simple Mermaid flowchart builder for generating DAG visualizations.
-
 use std::fmt::Write;
 
 /// Direction of the flowchart
@@ -59,7 +58,7 @@ impl Node {
         match self.shape {
             NodeShape::RoundedRect => format!("{}[{}]", self.id, escaped_label),
             NodeShape::Circle => format!("{}(({}))", self.id, escaped_label),
-            NodeShape::Hexagon => format!("{}{{{{{}}}}}",self.id, escaped_label),
+            NodeShape::Hexagon => format!("{}{{{{{}}}}}", self.id, escaped_label),
         }
     }
 }

@@ -364,6 +364,7 @@ impl Step {
 
         Ok(StepLock {
             cmd: self.config.cmd.clone(),
+            wdir: self.config.wdir.clone(),
             inputs,
             deps,
             outputs,
@@ -377,5 +378,3 @@ impl Step {
         self.config.env_vars()
     }
 }
-
-
