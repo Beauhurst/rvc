@@ -26,6 +26,7 @@ pub async fn run(cli: Cli) -> Result<()> {
             steps,
             force,
             no_parallel,
+            single,
         } => {
             pipeline::run_pipeline(
                 &cli.file,
@@ -36,6 +37,7 @@ pub async fn run(cli: Cli) -> Result<()> {
                 &steps,
                 force,
                 no_parallel,
+                single,
             )
             .await?;
         }

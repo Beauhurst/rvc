@@ -247,6 +247,38 @@ impl Dag {
             .unwrap_or_default()
     }
 
+    pub fn get_ancestors(&self, steps: &[String]) -> HashSet<String> {
+        let mut ancestors = HashSet::new();
+        let mut queue: VecDeque<String> = steps.iter().cloned().collect();
+
+        while let Some(step) = queue.pop_front() {
+            if let Some(deps) = self.reverse_adjacency.get(&step) {
+                for dep in deps {
+                    if ancestors.insert(dep.clone()) {
+                        queue.push_back(dep.clone());
+                    }
+                }
+            }
+        }
+        ancestors
+    }
+
+    pub fn get_descendants(&self, steps: &[String]) -> HashSet<String> {
+        let mut descendants = HashSet::new();
+        let mut queue: VecDeque<String> = steps.iter().cloned().collect();
+
+        while let Some(step) = queue.pop_front() {
+            if let Some(deps) = self.adjacency.get(&step) {
+                for dep in deps {
+                    if descendants.insert(dep.clone()) {
+                        queue.push_back(dep.clone());
+                    }
+                }
+            }
+        }
+        descendants
+    }
+
     /// Generate a Mermaid flowchart representation of the DAG
     pub fn to_mermaid(&self, direction: Direction) -> String {
         let mut builder = FlowchartBuilder::new()

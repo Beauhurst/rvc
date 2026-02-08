@@ -1,4 +1,3 @@
-use crate::config::RvcConfig;
 use crate::dag::Dag;
 use crate::error::{Result, RvcError};
 use crate::hash::{collect_directory_entries, hash_path, HashAlgorithm};
@@ -6,6 +5,7 @@ use crate::lock::RvcLock;
 use crate::step::{Step, StepStatus};
 use colored::Colorize;
 use indexmap::IndexMap;
+use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
@@ -18,8 +18,11 @@ pub struct Executor {
     algorithm: HashAlgorithm,
     dry_run: bool,
     verbose: bool,
-    force: bool,
+    force_all: bool,
+    force_steps: HashSet<String>,
     no_parallel: bool,
+    allowed_steps: Option<HashSet<String>>,
+    ignore_dependencies: bool,
 }
 
 #[derive(Debug)]
@@ -31,18 +34,20 @@ pub struct ExecutionResult {
 }
 
 impl Executor {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
-        config: &RvcConfig,
+        dag: Dag,
         lock: RvcLock,
         base_dir: &Path,
         algorithm: HashAlgorithm,
         dry_run: bool,
         verbose: bool,
-        force: bool,
+        force_all: bool,
+        force_steps: HashSet<String>,
         no_parallel: bool,
+        allowed_steps: Option<HashSet<String>>,
+        ignore_dependencies: bool,
     ) -> Result<Self> {
-        let dag = Dag::build(config)?;
-
         Ok(Self {
             dag,
             lock,
@@ -50,8 +55,11 @@ impl Executor {
             algorithm,
             dry_run,
             verbose,
-            force,
+            force_all,
+            force_steps,
             no_parallel,
+            allowed_steps,
+            ignore_dependencies,
         })
     }
 
@@ -117,9 +125,16 @@ impl Executor {
             let steps_to_run: Vec<&Step> = level
                 .into_iter()
                 .filter(|step| {
-                    if self.force {
+                    if let Some(allowed) = &self.allowed_steps {
+                        if !allowed.contains(&step.name) {
+                            return false;
+                        }
+                    }
+
+                    if self.force_all || self.force_steps.contains(&step.name) {
                         return true;
                     }
+
                     let status = step
                         .check_status(&self.lock, &self.base_dir, self.algorithm)
                         .unwrap_or(StepStatus::NewStep);
@@ -136,7 +151,9 @@ impl Executor {
 
             for batch in batches {
                 for step in &batch {
-                    self.ensure_step_dependencies_up_to_date(step)?;
+                    if !self.ignore_dependencies {
+                        self.ensure_step_dependencies_up_to_date(step)?;
+                    }
                 }
 
                 let mut batch_results = self.run_level(&batch).await?;

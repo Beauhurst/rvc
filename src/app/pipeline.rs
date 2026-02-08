@@ -1,6 +1,8 @@
+use crate::dag::Dag;
 use crate::{Executor, RvcConfig, RvcLock};
 use anyhow::{Context, Result};
 use colored::Colorize;
+use std::collections::HashSet;
 use std::path::Path;
 
 pub(super) async fn run_pipeline(
@@ -9,9 +11,10 @@ pub(super) async fn run_pipeline(
     base_dir: &Path,
     dry_run: bool,
     verbose: bool,
-    _filter_steps: &[String],
+    target_steps: &[String],
     force: bool,
     no_parallel: bool,
+    single: bool,
 ) -> Result<()> {
     let config = RvcConfig::load(Path::new(config_path))
         .with_context(|| format!("Failed to load {}", config_path))?;
@@ -19,15 +22,70 @@ pub(super) async fn run_pipeline(
     let algorithm = config.algorithm();
     let lock = RvcLock::load(lock_path).with_context(|| "Failed to load rvc.lock")?;
 
+    let dag = Dag::build(&config).with_context(|| "Failed to build DAG")?;
+
+    let (allowed_steps, force_steps, ignore_dependencies) = if target_steps.is_empty() {
+        (None, HashSet::new(), false)
+    } else {
+        let targets: HashSet<String> = target_steps.iter().cloned().collect();
+
+        for t in &targets {
+            if dag.get_step(t).is_none() {
+                return Err(anyhow::anyhow!("Target step '{}' not found", t));
+            }
+        }
+
+        if single {
+            let force_s = if force {
+                targets.clone()
+            } else {
+                HashSet::new()
+            };
+            (Some(targets), force_s, true)
+        } else {
+            let ancestors = dag.get_ancestors(target_steps);
+            let descendants = if force {
+                dag.get_descendants(target_steps)
+            } else {
+                HashSet::new()
+            };
+
+            let mut scope = targets.clone();
+            scope.extend(ancestors);
+            scope.extend(descendants.clone());
+
+            let force_s = if force {
+                let mut f = targets.clone();
+                f.extend(descendants);
+                f
+            } else {
+                HashSet::new()
+            };
+
+            (Some(scope), force_s, false)
+        }
+    };
+
+    // If targets are specified, 'force' flag applies selectively via force_steps,
+    // so we disable the global force_all flag for the executor.
+    let force_all = if !target_steps.is_empty() {
+        false
+    } else {
+        force
+    };
+
     let mut executor = Executor::new(
-        &config,
+        dag,
         lock,
         base_dir,
         algorithm,
         dry_run,
         verbose,
-        force,
+        force_all,
+        force_steps,
         no_parallel,
+        allowed_steps,
+        ignore_dependencies,
     )
     .with_context(|| "Failed to initialize executor")?;
 

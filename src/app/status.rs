@@ -1,5 +1,7 @@
+use crate::dag::Dag;
 use crate::{Executor, RvcConfig, RvcLock};
 use anyhow::{Context, Result};
+use std::collections::HashSet;
 use std::path::Path;
 
 pub(super) fn run_status(
@@ -14,8 +16,20 @@ pub(super) fn run_status(
     let algorithm = config.algorithm();
     let lock = RvcLock::load(lock_path).with_context(|| "Failed to load rvc.lock")?;
 
+    let dag = Dag::build(&config).with_context(|| "Failed to build DAG")?;
+
     let executor = Executor::new(
-        &config, lock, base_dir, algorithm, false, false, false, false,
+        dag,
+        lock,
+        base_dir,
+        algorithm,
+        false,
+        false,
+        false,
+        HashSet::new(),
+        false,
+        None,
+        false,
     )
     .with_context(|| "Failed to initialize executor")?;
 

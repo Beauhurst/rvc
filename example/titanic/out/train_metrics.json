@@ -1,6 +1,6 @@
 {
   "epochs": 40,
-  "final_train_loss": 0.4218,
-  "final_train_acc": 0.8233,
-  "best_train_acc": 0.8233
+  "final_train_loss": 0.4467,
+  "final_train_acc": 0.8036,
+  "best_train_acc": 0.8261
 }

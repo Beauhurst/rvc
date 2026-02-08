@@ -35,6 +35,10 @@ pub enum Commands {
         /// Disable parallel execution (run all steps one at a time)
         #[arg(long)]
         no_parallel: bool,
+
+        /// Execute only the specified steps, ignoring dependencies
+        #[arg(long)]
+        single: bool,
     },
 
     /// Show pipeline status
