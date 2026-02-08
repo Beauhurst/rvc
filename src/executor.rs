@@ -418,10 +418,20 @@ fn backup_declared_artifacts_to_cache(
     algorithm: HashAlgorithm,
 ) -> Result<()> {
     for (_, output) in &step.config.outputs {
-        cache_path(&wdir.join(output.path()), base_dir, algorithm, CacheMode::CopyOnly)?;
+        cache_path(
+            &wdir.join(output.path()),
+            base_dir,
+            algorithm,
+            CacheMode::CopyOnly,
+        )?;
     }
     for (_, metric) in &step.config.metrics {
-        cache_path(&wdir.join(metric.path()), base_dir, algorithm, CacheMode::CopyOnly)?;
+        cache_path(
+            &wdir.join(metric.path()),
+            base_dir,
+            algorithm,
+            CacheMode::CopyOnly,
+        )?;
     }
     Ok(())
 }
@@ -572,7 +582,12 @@ enum CacheMode {
     CopyAndLink,
 }
 
-fn cache_path(target: &Path, base_dir: &Path, algorithm: HashAlgorithm, mode: CacheMode) -> Result<()> {
+fn cache_path(
+    target: &Path,
+    base_dir: &Path,
+    algorithm: HashAlgorithm,
+    mode: CacheMode,
+) -> Result<()> {
     if !target.exists() {
         return Ok(());
     }
@@ -584,7 +599,12 @@ fn cache_path(target: &Path, base_dir: &Path, algorithm: HashAlgorithm, mode: Ca
     }
 }
 
-fn cache_single_file(file_path: &Path, base_dir: &Path, algorithm: HashAlgorithm, mode: CacheMode) -> Result<()> {
+fn cache_single_file(
+    file_path: &Path,
+    base_dir: &Path,
+    algorithm: HashAlgorithm,
+    mode: CacheMode,
+) -> Result<()> {
     let cache_root = base_dir.join(".rvc").join("cache");
     let hash = hash_path(file_path, algorithm)?;
     let (prefix, _) = hash.split_at(2.min(hash.len()));
@@ -614,7 +634,12 @@ fn cache_single_file(file_path: &Path, base_dir: &Path, algorithm: HashAlgorithm
     Ok(())
 }
 
-fn cache_directory(dir_path: &Path, base_dir: &Path, algorithm: HashAlgorithm, mode: CacheMode) -> Result<()> {
+fn cache_directory(
+    dir_path: &Path,
+    base_dir: &Path,
+    algorithm: HashAlgorithm,
+    mode: CacheMode,
+) -> Result<()> {
     let cache_root = base_dir.join(".rvc").join("cache");
     let entries = collect_directory_entries(dir_path, algorithm)?;
     let dir_hash = hash_path(dir_path, algorithm)?;
@@ -705,7 +730,12 @@ fn cache_step_outputs(
         if output.persist() {
             continue;
         }
-        cache_path(&wdir.join(output.path()), base_dir, algorithm, CacheMode::CopyAndLink)?;
+        cache_path(
+            &wdir.join(output.path()),
+            base_dir,
+            algorithm,
+            CacheMode::CopyAndLink,
+        )?;
     }
     Ok(())
 }
@@ -719,7 +749,12 @@ fn cache_step_source_inputs(
 ) -> Result<()> {
     for (_, path) in &step.config.inputs {
         if dag.is_source_path(path) {
-            cache_path(&wdir.join(path), base_dir, algorithm, CacheMode::CopyAndLink)?;
+            cache_path(
+                &wdir.join(path),
+                base_dir,
+                algorithm,
+                CacheMode::CopyAndLink,
+            )?;
         }
     }
     Ok(())

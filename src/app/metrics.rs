@@ -1219,10 +1219,7 @@ fn rows_to_nested_json(
                     }
                     RowKeyKind::TimeKey => {
                         if header == "Δt" || header == "time" {
-                            out.insert(
-                                header.clone(),
-                                serde_json::Value::String(value.clone()),
-                            );
+                            out.insert(header.clone(), serde_json::Value::String(value.clone()));
                             continue;
                         }
                     }

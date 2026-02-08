@@ -83,7 +83,7 @@ steps:
     assert!(ok, "run b --single failed:\n{out}");
 
     assert!(root.join("out/b.txt").exists(), "b should run");
-    
+
     // Check that 'a' was not executed by RVC.
     // If 'a' ran, it would overwrite "manual" with "a".
     let content = fs::read_to_string(root.join("out/a.txt")).unwrap();
@@ -130,20 +130,23 @@ steps:
     // First run all to establish state (all UpToDate)
     let (ok, out) = run_rvc(root, &["run"]);
     assert!(ok, "initial run failed:\n{out}");
-    
+
     // Clear logs to verify subsequent runs
     let _ = fs::remove_file(root.join("out/a.log"));
     let _ = fs::remove_file(root.join("out/b.log"));
     let _ = fs::remove_file(root.join("out/c.log"));
-    
+
     // Now state is UpToDate.
     // Run 'b' --force.
     // Expect: 'a' NOT run (UpToDate). 'b' run (Forced). 'c' run (Forced downstream).
-    
+
     let (ok, out) = run_rvc(root, &["run", "b", "--force"]);
     assert!(ok, "run b --force failed:\n{out}");
-    
+
     assert!(!root.join("out/a.log").exists(), "a should NOT run");
     assert!(root.join("out/b.log").exists(), "b should run");
-    assert!(root.join("out/c.log").exists(), "c should run (forced downstream)");
+    assert!(
+        root.join("out/c.log").exists(),
+        "c should run (forced downstream)"
+    );
 }

@@ -48,7 +48,7 @@ pub enum Commands {
         steps: Vec<String>,
     },
 
-    /// Output the pipeline DAG in Mermaid format
+    /// Output the pipeline DAG
     Dag {
         /// Output format
         #[arg(long, value_enum, default_value = "mermaid")]
@@ -116,6 +116,7 @@ pub enum Commands {
 pub enum DagFormat {
     #[default]
     Mermaid,
+    Ascii,
 }
 
 #[derive(ValueEnum, Clone, Debug, Default)]

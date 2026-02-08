@@ -42,11 +42,11 @@ pub async fn run(cli: Cli) -> Result<()> {
             .await?;
         }
         Commands::Dag {
-            format: _,
+            format,
             direction,
             output,
         } => {
-            dag::run_dag(&cli.file, direction.into(), output)?;
+            dag::run_dag(&cli.file, format, direction.into(), output)?;
         }
         Commands::Metrics {
             steps,

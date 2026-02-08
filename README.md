@@ -307,9 +307,12 @@ Pipeline is up to date, nothing to run
 Options:
 
 ```sh
-rvc run -f              # force re-run all steps regardless of status
-rvc run -n              # dry run — show what would execute without running
-rvc run --no-parallel   # disable parallel execution (run steps one at a time)
+rvc run -f                      # force re-run all steps regardless of status
+rvc run <target>                # run target and ensure upstream dependencies are up to date
+rvc run <target> --single       # run only target, skip dependency freshness checks
+rvc run <target> --force        # force target and all downstream dependents
+rvc run -n                      # dry run — show what would execute without running
+rvc run --no-parallel           # disable parallel execution (run steps one at a time)
 ```
 
 Dry run with verbose (`-n -v`) shows the full execution plan — commands, working directories, and the environment each step receives:
@@ -413,10 +416,15 @@ Persistent outputs (`persist: true`) are not added to `.gitignore`, since the in
 
 RVC infers the dependency graph from step inputs and outputs. If step A produces `data/clean.csv` and step B declares it as an input (or dep), B depends on A. There is no need to declare dependencies between steps explicitly.
 
-`rvc dag` outputs the graph in [Mermaid](https://mermaid.js.org/) format:
+`rvc dag` supports two output formats:
+
+- `mermaid` (default)
+- `ascii` (terminal-friendly topological levels + edge list)
+
+Mermaid output:
 
 ```sh
-rvc dag
+rvc dag --format mermaid
 ```
 
 ```mermaid
@@ -432,6 +440,28 @@ flowchart TD
     split --> train
     split --> evaluate
     train --> evaluate
+```
+
+ASCII output:
+
+```sh
+rvc dag --format ascii
+```
+
+```text
+DAG (topological levels)
+
+[0] download
+[1] analyze, split
+[2] train
+[3] evaluate
+
+Edges
+download -> analyze
+download -> split
+split    -> train
+split    -> evaluate
+train    -> evaluate
 ```
 
 The Euro FX example shows a fan-out / fan-in pattern — three independent filter steps that converge on a summary:
@@ -459,11 +489,13 @@ flowchart TD
 Options:
 
 ```sh
-rvc dag --direction left-right   # horizontal layout (also: bottom-up, right-left)
+rvc dag --format ascii           # plain-text levels + edges for terminal viewing
+rvc dag --format mermaid         # Mermaid flowchart output (default)
+rvc dag --direction left-right   # Mermaid layout direction (also: bottom-up, right-left)
 rvc dag -o pipeline.md           # write to file instead of stdout
 ```
 
-Frozen steps render as hexagons with ❄, always-changed steps as circles with ↻.
+Frozen steps render as hexagons with ❄, always-changed steps as circles with ↻ in Mermaid output.
 
 ---
 
@@ -957,7 +989,6 @@ Possible directions. This is a playground — these are ideas, not commitments.
 
 ### Near-term
 
-- [ ] **Step filtering for `rvc run`** — `rvc run train` to run a specific step and its stale dependencies.
 - [ ] **`rvc cache gc`** — garbage collection for the cache. Currently, `rm -rf .rvc/cache` is the only cleanup mechanism. A GC that retains only what the lockfile references would be an improvement.
 - [ ] **Metric thresholds** — declare assertions like `accuracy > 0.9` in `rvc.yaml`. Fail the run if metrics regress past a threshold.
 - [ ] **`rvc push` / `rvc pull`** — remote cache storage (S3, GCS, etc.). The largest missing piece for multi-person workflows.

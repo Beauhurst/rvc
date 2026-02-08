@@ -193,6 +193,58 @@ steps:
 }
 
 #[test]
+fn e2e_dag_ascii_prints_levels_and_edges() {
+    let td = TempDir::new().expect("temp dir");
+    let root = td.path();
+
+    let yaml = r#"
+steps:
+  prepare:
+    cmd: echo p > "$P"
+    outputs:
+      P: out/p.txt
+
+  train:
+    cmd: echo t > "$T"
+    inputs:
+      P_IN: out/p.txt
+    outputs:
+      T: out/t.txt
+
+  eval:
+    cmd: echo e > "$E"
+    inputs:
+      T_IN: out/t.txt
+    outputs:
+      E: out/e.txt
+
+  report:
+    cmd: echo r > "$R"
+    inputs:
+      T_IN: out/t.txt
+    outputs:
+      R: out/r.txt
+"#;
+
+    write_file(root, "rvc.yaml", yaml);
+
+    let (ok, out) = run_rvc(root, &["dag", "--format", "ascii"]);
+    assert!(ok, "dag --format ascii failed:\n{out}");
+
+    assert!(out.contains("DAG (topological levels)"), "{out}");
+    assert!(out.contains("[0] prepare"), "{out}");
+    assert!(out.contains("[1] train"), "{out}");
+    assert!(
+        out.contains("[2] eval, report") || out.contains("[2] report, eval"),
+        "{out}"
+    );
+    assert!(out.contains("Edges"), "{out}");
+    assert!(out.contains("prepare -> train"), "{out}");
+    assert!(out.contains("train") && out.contains("-> eval"), "{out}");
+    assert!(out.contains("train") && out.contains("-> report"), "{out}");
+}
+
+#[test]
 fn e2e_dag_blocks_downstream_when_dependency_not_up_to_date() {
     let td = TempDir::new().expect("temp dir");
     let root = td.path();

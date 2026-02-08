@@ -279,6 +279,44 @@ impl Dag {
         descendants
     }
 
+    /// Generate a plain-text representation of the DAG using topological levels
+    /// and an explicit edge list.
+    pub fn to_ascii(&self) -> String {
+        let mut out = String::new();
+        out.push_str("DAG (topological levels)\n\n");
+
+        let levels = self.topological_levels();
+        for (idx, level) in levels.iter().enumerate() {
+            let mut names: Vec<&str> = level.iter().map(|s| s.name.as_str()).collect();
+            names.sort_unstable();
+            out.push_str(&format!("[{}] {}\n", idx, names.join(", ")));
+        }
+
+        out.push_str("\nEdges\n");
+
+        let mut edges: Vec<(String, String)> = Vec::new();
+        for step in &self.steps {
+            if let Some(deps) = self.reverse_adjacency.get(&step.name) {
+                for dep in deps {
+                    edges.push((dep.clone(), step.name.clone()));
+                }
+            }
+        }
+        edges.sort_unstable();
+
+        if edges.is_empty() {
+            out.push_str("(none)\n");
+            return out;
+        }
+
+        let max_from_width = edges.iter().map(|(from, _)| from.len()).max().unwrap_or(0);
+        for (from, to) in edges {
+            out.push_str(&format!("{from:width$} -> {to}\n", width = max_from_width));
+        }
+
+        out
+    }
+
     /// Generate a Mermaid flowchart representation of the DAG
     pub fn to_mermaid(&self, direction: Direction) -> String {
         let mut builder = FlowchartBuilder::new()
