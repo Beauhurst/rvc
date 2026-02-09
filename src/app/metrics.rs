@@ -49,11 +49,12 @@
 use anyhow::{Context, Result};
 use colored::Colorize;
 use indexmap::IndexMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tabled::builder::Builder;
 use tabled::settings::Style;
 
-use crate::git::{default_diff_targets, read_metrics_from_ref, GitState};
+use super::shared::{self, MetricsMap};
+use crate::git::read_metrics_from_ref;
 use crate::metrics::{
     compute_delta_opt, read_current_metrics, DiffOpts, MetricContent, ParsedMetric,
 };
@@ -217,13 +218,7 @@ pub(super) fn run_metrics_diff(
     let config = RvcConfig::load(Path::new(config_path))
         .with_context(|| format!("Failed to load {}", config_path))?;
 
-    let config_abs = if Path::new(config_path).is_absolute() {
-        PathBuf::from(config_path)
-    } else {
-        std::env::current_dir()
-            .unwrap_or_else(|_| base_dir.to_path_buf())
-            .join(config_path)
-    };
+    let config_abs = shared::resolve_config_abs(config_path, base_dir);
 
     // Stage 1: Load metrics from all refs.
     let (base_ref, target_refs) = resolve_diff_refs(base_dir, refs)?;
@@ -330,7 +325,7 @@ pub(super) fn run_metrics_diff(
 // Stage 2: Diff computation (format-independent)
 // ============================================================================
 
-type MetricsMap = IndexMap<String, IndexMap<String, MetricContent>>;
+// MetricsMap imported from shared module.
 
 /// The computed diff for a single metric across all refs.
 struct MetricDiff<'a> {
@@ -1538,24 +1533,11 @@ fn emit_output(
 }
 
 fn display_ref_label(git_ref: &str) -> String {
-    if git_ref == "(working)" {
-        "working".to_string()
-    } else {
-        git_ref.to_string()
-    }
+    shared::display_ref_label(git_ref)
 }
 
 fn resolve_diff_refs(base_dir: &Path, refs: &[String]) -> Result<(String, Vec<String>)> {
-    if refs.is_empty() {
-        let git_state = GitState::detect(base_dir)
-            .ok_or_else(|| anyhow::anyhow!("Not a git repository or git not available"))?;
-        let (base, current) = default_diff_targets(&git_state);
-        Ok((base, vec![current]))
-    } else if refs.len() == 1 {
-        Ok((refs[0].clone(), vec!["(working)".to_string()]))
-    } else {
-        Ok((refs[0].clone(), refs[1..].to_vec()))
-    }
+    shared::resolve_refs(base_dir, refs)
 }
 
 fn load_and_filter_metrics(
@@ -1575,14 +1557,7 @@ fn load_and_filter_metrics(
 }
 
 fn filter_by_steps(metrics: MetricsMap, steps_only: &[String]) -> MetricsMap {
-    if steps_only.is_empty() {
-        metrics
-    } else {
-        metrics
-            .into_iter()
-            .filter(|(name, _)| steps_only.contains(name))
-            .collect()
-    }
+    shared::filter_metrics_by_steps(metrics, steps_only)
 }
 
 fn parse_selector_from_steps(

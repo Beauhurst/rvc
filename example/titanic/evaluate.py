@@ -65,7 +65,9 @@ def load_val_features(preprocess: dict) -> tuple[torch.Tensor, torch.Tensor]:
         min_val = preprocess["minmax"][col]["min"]
         max_val = preprocess["minmax"][col]["max"]
         if max_val > min_val:
-            df = df.with_columns(((pl.col(col) - min_val) / (max_val - min_val)).alias(col))
+            df = df.with_columns(
+                ((pl.col(col) - min_val) / (max_val - min_val)).alias(col)
+            )
 
     df = df.drop_nulls()
 

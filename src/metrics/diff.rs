@@ -14,14 +14,20 @@ pub struct DiffOpts {
 // Delta computation
 // ============================================================================
 
+/// Compute the numeric delta between two metric values, if both are numeric.
+pub fn delta_f64(base: &MetricValue, current: &MetricValue) -> Option<f64> {
+    Some(current.as_f64()? - base.as_f64()?)
+}
+
 /// Compute a textual delta between two metric values.
 fn compute_delta(base: &MetricValue, current: &MetricValue) -> String {
-    match (base, current) {
-        (MetricValue::Int(b), MetricValue::Int(c)) => format!("{:+}", c - b),
-        (MetricValue::Float(b), MetricValue::Float(c)) => format!("{:+.4}", c - b),
-        (MetricValue::Int(b), MetricValue::Float(c)) => format!("{:+.4}", c - *b as f64),
-        (MetricValue::Float(b), MetricValue::Int(c)) => format!("{:+.4}", *c as f64 - b),
-        _ => String::new(),
+    // Preserve integer formatting when both sides are integers.
+    if let (MetricValue::Int(b), MetricValue::Int(c)) = (base, current) {
+        return format!("{:+}", c - b);
+    }
+    match delta_f64(base, current) {
+        Some(d) => format!("{:+.4}", d),
+        None => String::new(),
     }
 }
 

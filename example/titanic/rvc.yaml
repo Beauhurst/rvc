@@ -33,7 +33,7 @@ steps:
     deps:
       - analyze.py
     params:
-      AGE_BIN: '10'
+      AGE_BIN: 10
     inputs:
       TITANIC: ${paths.data.TITANIC}
     outputs:
@@ -63,12 +63,13 @@ steps:
     deps:
       - train.py
     params:
-      EPOCHS: 40
+      EPOCHS: 20
       LEARNING_RATE: 0.001
       HIDDEN_SIZE: 32
       BATCH_SIZE: 32
     inputs:
       TRAIN: ${paths.data.TRAIN}
+      VAL: ${paths.data.VAL}
     outputs:
       MODEL: ${paths.train.MODEL}
       PREPROCESS: ${paths.train.PREPROCESS}

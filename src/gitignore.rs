@@ -12,6 +12,7 @@ pub fn ignored_paths(config: &RvcConfig) -> BTreeSet<String> {
     let mut paths = BTreeSet::new();
 
     paths.insert("/.rvc".to_string());
+    paths.insert("/plots".to_string());
 
     for step in config.steps.values() {
         let wdir_prefix = step

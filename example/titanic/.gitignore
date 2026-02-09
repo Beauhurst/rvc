@@ -5,4 +5,5 @@
 /data/val.csv
 /models/preprocess.json
 /models/survival_net.pt
+/plots
 # END RVC managed

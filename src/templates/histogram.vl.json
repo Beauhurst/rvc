@@ -1,0 +1,6 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "title": { "text": "", "anchor": "middle" },
+  "vconcat": [],
+  "resolve": { "scale": { "x": "shared", "y": "shared" } }
+}

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "title": { "text": "", "anchor": "middle" },
+  "width": 1270,
+  "height": 300,
+  "data": { "values": [] },
+  "layer": [
+    {
+      "mark": { "type": "line", "strokeWidth": 2 },
+      "encoding": {
+        "x": {
+          "field": "x_tick",
+          "type": "ordinal",
+          "title": "Δt",
+          "sort": [],
+          "axis": { "labelOverlap": true, "labelAngle": 0, "grid": true, "values": [] }
+        },
+        "y": {
+          "field": "value",
+          "type": "quantitative",
+          "title": "",
+          "scale": { "zero": false }
+        },
+        "color": {
+          "field": "ref",
+          "type": "nominal",
+          "title": null,
+          "sort": [],
+          "scale": { "domain": [], "range": [] },
+          "legend": { "orient": "bottom" }
+        }
+      }
+    },
+    {
+      "data": { "values": [] },
+      "mark": { "type": "rect", "opacity": 0 },
+      "encoding": {
+        "x": { "field": "x_tick", "type": "ordinal", "sort": [] },
+        "y": { "field": "y0", "type": "quantitative" },
+        "y2": { "field": "y1" },
+        "tooltip": []
+      }
+    }
+  ]
+}

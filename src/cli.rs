@@ -39,6 +39,15 @@ pub enum Commands {
         /// Execute only the specified steps, ignoring dependencies
         #[arg(long)]
         single: bool,
+
+        /// Open live-updating Vega-Lite plots in the browser during execution
+        #[arg(long)]
+        live: bool,
+
+        /// Git refs to compare in live plots (base, then targets).
+        /// Only used with --live.
+        #[arg(long = "ref", value_name = "REF")]
+        refs: Vec<String>,
     },
 
     /// Show pipeline status
@@ -61,6 +70,26 @@ pub enum Commands {
         /// Output to file instead of stdout
         #[arg(short, long)]
         output: Option<String>,
+    },
+
+    /// Generate Vega-Lite plots from metrics (diff vs HEAD by default)
+    Plots {
+        /// Specific steps to plot metrics for
+        #[arg(value_name = "STEP")]
+        steps: Vec<String>,
+
+        /// Git refs to compare (base, then targets).
+        /// Default: diff working vs HEAD
+        #[arg(long = "ref", value_name = "REF")]
+        refs: Vec<String>,
+
+        /// Do not open the browser
+        #[arg(long)]
+        no_open: bool,
+
+        /// Show only current working tree (no diff)
+        #[arg(long)]
+        no_diff: bool,
     },
 
     /// Show metrics from the current run

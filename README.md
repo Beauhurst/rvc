@@ -52,6 +52,7 @@ analyze:STATS
 - [The DAG](#the-dag)
 - [Metrics](#metrics)
 - [Diffing](#diffing)
+- [Plots](#plots)
 - [Examples](#examples)
 - [TODO](#todo)
 
@@ -937,6 +938,95 @@ rvc -d projects/titanic/rvc.yaml metrics --diff --ref main
 
 ---
 
+## Plots
+
+`rvc plots` generates an interactive HTML page with charts for all metrics in the pipeline. It renders directly in the browser using [Vega-Lite](https://vega.github.io/vega-lite/) — no server needed.
+
+### Chart types
+
+Each metric shape maps to a chart type:
+
+- **Flat metrics** → horizontal bar grid with delta labels, one panel per key, 3 columns
+- **Timeseries** → line chart per value column, refs as colored lines, cross-ref tooltip on hover at each x-step, summary stats table below
+- **Histogram** → grouped bars by bin (one bar per ref), missing bins filled with 0, cross-ref tooltip on hover per bin
+
+### Basic usage
+
+```sh
+rvc plots                  # generate charts, open in browser
+rvc plots --no-open        # generate without opening
+rvc plots train eval       # only chart specific steps
+```
+
+By default, `rvc plots` diffs metrics against git (same ref logic as `rvc metrics --diff`). Use `--no-diff` to chart only the working tree:
+
+```sh
+rvc plots --no-diff        # no diff, just current metrics
+```
+
+### Diff mode
+
+Ref selection works the same as `rvc metrics --diff`:
+
+```sh
+rvc plots                          # auto-detect (working vs HEAD, branch vs main, etc.)
+rvc plots --ref main               # working tree vs main
+rvc plots --ref v1 --ref v2        # two specific refs
+```
+
+When diffing, all refs appear as separate series in timeseries/histogram charts, and as grouped bars in flat charts. The first ref is the base for delta computation.
+
+### Output files
+
+`rvc plots` writes to a fixed `plots/` directory next to `rvc.yaml` (and auto-adds `/plots` to the RVC-managed `.gitignore` block):
+
+```
+<dir-with-rvc.yaml>/plots/
+  index.html          # self-contained interactive page
+  specs/              # individual Vega-Lite specs (copy-paste into editors)
+    eval-METRICS.vl.json
+    train-LOG-loss.vl.json
+    train-LOG-acc.vl.json
+```
+
+**Spec files** are standalone Vega-Lite specs with inline data — open them in the [Vega Editor](https://vega.github.io/editor/), embed in notebooks, or use in other tools.
+
+### Live mode
+
+`rvc run --live` opens a browser page before pipeline execution and updates charts as metric files change on disk:
+
+```sh
+rvc run --live             # run pipeline with live chart updates
+rvc run --live --force     # force re-run with live charts
+rvc run --live train       # live charts filtered to train + its dependencies
+rvc run --live --ref main  # live comparison baseline/targets (same ref rules as plots/metrics)
+```
+
+The page shows a pulsing **● LIVE** badge during execution, then switches to **✓ DONE** or **✗ FAILED** when the pipeline finishes. The browser polls a companion JS file for updates — no WebSocket server needed.
+
+When targeting specific steps (`rvc run --live train`), live charts are automatically filtered to only the steps in scope (the target plus its dependency chain). This keeps the page focused on what's actually executing.
+
+### Page layout
+
+The HTML page includes:
+
+- **Step sections** — charts grouped by pipeline step, ordered by execution (topological) order
+- **Pipeline DAG** — a Mermaid diagram of the dependency graph, rendered below the charts
+
+Charts are generated with a fixed, shared Vega-Lite base width across chart types so exported SVGs are consistent, then scale responsively in the page. The page uses [Tailwind CSS](https://tailwindcss.com/) via CDN for styling and works from `file://` URLs — no server required.
+
+### Architecture
+
+Rust handles **data assembly**: parsing metrics, computing deltas, aligning histogram bins, enriching data points with display labels. The results are Vega-Lite specs with inline data, plus optional structured summary tables.
+
+The browser handles **all rendering**: Vega-Lite renders charts, JS renders summary tables from structured data, Mermaid renders the DAG. No HTML is generated in Rust.
+
+Vega-Lite spec templates live in `src/templates/` as standalone `.vl.json` files (valid Vega-Lite with empty data). Rust parses them as JSON and fills in `data.values`, `title`, and axis titles — no string-based template substitution.
+
+Metric loading, ref resolution, and step filtering are shared between `rvc metrics` and `rvc plots` via `app/shared.rs` — the same code paths serve both commands.
+
+---
+
 ## Examples
 
 The `example/` directory contains three complete pipelines that can be run directly. They are independent of the test suite.
@@ -992,7 +1082,7 @@ Possible directions. This is a playground — these are ideas, not commitments.
 - [ ] **`rvc cache gc`** — garbage collection for the cache. Currently, `rm -rf .rvc/cache` is the only cleanup mechanism. A GC that retains only what the lockfile references would be an improvement.
 - [ ] **Metric thresholds** — declare assertions like `accuracy > 0.9` in `rvc.yaml`. Fail the run if metrics regress past a threshold.
 - [ ] **`rvc push` / `rvc pull`** — remote cache storage (S3, GCS, etc.). The largest missing piece for multi-person workflows.
-- [ ] **`rvc plots`** — terminal sparklines or ASCII charts for timeseries metrics.
+- [ ] **Terminal sparklines** — ASCII charts for timeseries metrics directly in the terminal.
 - [ ] **Step-level timing** — record execution duration in the lockfile. Surface trends across runs.
 
 ### Medium-term
@@ -1007,13 +1097,12 @@ Possible directions. This is a playground — these are ideas, not commitments.
 
 - [ ] **Notebook integration** — metric collection from Jupyter notebooks, possibly via a lightweight Python package that writes NDJSON.
 - [ ] **Distributed execution** — run steps on remote machines or clusters.
-- [ ] **Live metrics** — stream a running step's metric file and render it in real-time during execution.
 - [ ] **Plugin system** — custom step executors (Docker, Slurm, etc.) without hard-coding them into RVC.
 - [ ] **Metric annotations** — attach notes to specific runs ("tried larger batch size", "new augmentation") that appear in diff output.
 
 ### Out of scope
 
-- **Web UI.** The terminal is the interface. Export to JSON for external visualisation.
+- **Web UI / server.** `rvc plots` generates static HTML opened locally. No hosted dashboard or server component.
 - **Language-specific SDKs.** The env-var approach is language-agnostic by design.
 - **DVC compatibility.** RVC is a separate project with different trade-offs.
 

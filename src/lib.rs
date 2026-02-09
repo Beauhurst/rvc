@@ -10,6 +10,7 @@ pub mod hash;
 pub mod lock;
 pub mod mermaid;
 pub mod metrics;
+pub mod plots;
 pub mod step;
 
 pub use cli::{Cli, Commands};

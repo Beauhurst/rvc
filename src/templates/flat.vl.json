@@ -1,0 +1,41 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "title": "",
+  "data": { "values": [] },
+  "width": 355,
+  "height": 120,
+  "layer": [
+    {
+      "mark": "bar",
+      "encoding": {
+        "y": { "field": "ref", "type": "nominal", "title": null },
+        "x": { "field": "value", "type": "quantitative", "title": "Value" },
+        "color": {
+          "field": "ref",
+          "type": "nominal",
+          "title": null,
+          "scale": { "scheme": "dark2" },
+          "legend": { "orient": "bottom" }
+        }
+      }
+    },
+    {
+      "transform": [{ "filter": "datum.inside" }],
+      "mark": { "type": "text", "align": "right", "dx": -6, "fontSize": 13, "color": "#fff" },
+      "encoding": {
+        "y": { "field": "ref", "type": "nominal" },
+        "x": { "field": "value", "type": "quantitative" },
+        "text": { "field": "label", "type": "nominal" }
+      }
+    },
+    {
+      "transform": [{ "filter": "!datum.inside" }],
+      "mark": { "type": "text", "align": "left", "dx": 6, "fontSize": 13, "color": "#000" },
+      "encoding": {
+        "y": { "field": "ref", "type": "nominal" },
+        "x": { "field": "value", "type": "quantitative" },
+        "text": { "field": "label", "type": "nominal" }
+      }
+    }
+  ]
+}

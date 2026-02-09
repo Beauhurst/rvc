@@ -5,6 +5,8 @@ use std::path::Path;
 mod dag;
 mod metrics;
 mod pipeline;
+pub(crate) mod plots;
+mod shared;
 mod status;
 
 /// Run the CLI app.
@@ -27,6 +29,8 @@ pub async fn run(cli: Cli) -> Result<()> {
             force,
             no_parallel,
             single,
+            live,
+            refs,
         } => {
             pipeline::run_pipeline(
                 &cli.file,
@@ -38,6 +42,8 @@ pub async fn run(cli: Cli) -> Result<()> {
                 force,
                 no_parallel,
                 single,
+                live,
+                &refs,
             )
             .await?;
         }
@@ -47,6 +53,21 @@ pub async fn run(cli: Cli) -> Result<()> {
             output,
         } => {
             dag::run_dag(&cli.file, format, direction.into(), output)?;
+        }
+        Commands::Plots {
+            steps,
+            refs,
+            no_open,
+            no_diff,
+        } => {
+            plots::run_plots(
+                &cli.file,
+                &base_dir,
+                &steps,
+                &refs,
+                no_open,
+                no_diff,
+            )?;
         }
         Commands::Metrics {
             steps,

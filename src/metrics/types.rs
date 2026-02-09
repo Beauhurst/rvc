@@ -112,6 +112,17 @@ pub enum MetricValue {
     String(String),
 }
 
+impl MetricValue {
+    /// Try to extract a numeric value as `f64`.
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            MetricValue::Float(f) => Some(*f),
+            MetricValue::Int(i) => Some(*i as f64),
+            MetricValue::String(_) => None,
+        }
+    }
+}
+
 impl std::fmt::Display for MetricValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

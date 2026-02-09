@@ -5,6 +5,7 @@ use colored::Colorize;
 use std::collections::HashSet;
 use std::path::Path;
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn run_pipeline(
     config_path: &str,
     lock_path: &Path,
@@ -15,6 +16,8 @@ pub(super) async fn run_pipeline(
     force: bool,
     no_parallel: bool,
     single: bool,
+    live: bool,
+    live_refs: &[String],
 ) -> Result<()> {
     let config = RvcConfig::load(Path::new(config_path))
         .with_context(|| format!("Failed to load {}", config_path))?;
@@ -74,6 +77,12 @@ pub(super) async fn run_pipeline(
         force
     };
 
+    // Compute step scope for live plots before allowed_steps moves into the executor.
+    let live_steps: Vec<String> = match &allowed_steps {
+        Some(steps) => steps.iter().cloned().collect(),
+        None => vec![],
+    };
+
     let mut executor = Executor::new(
         dag,
         lock,
@@ -93,10 +102,23 @@ pub(super) async fn run_pipeline(
         println!("{}", "Dry run mode - no commands will be executed".yellow());
     }
 
+    let live_handle = if live && !dry_run {
+        match super::plots::start_live_plots(config_path, base_dir, &live_steps, live_refs) {
+            Ok(handle) => Some(handle),
+            Err(e) => {
+                eprintln!("{}: {} (continuing without live plots)", "Warning".yellow(), e);
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     let results = executor.run().await?;
 
     let success_count = results.iter().filter(|r| r.success).count();
     let fail_count = results.iter().filter(|r| !r.success).count();
+    let pipeline_ok = fail_count == 0;
 
     if results.is_empty() {
         println!("{}", "Pipeline is up to date, nothing to run".green());
@@ -111,7 +133,7 @@ pub(super) async fn run_pipeline(
                 println!("{}", "Updated rvc.lock algorithm".dimmed());
             }
         }
-    } else if fail_count == 0 {
+    } else if pipeline_ok {
         println!(
             "\n{} {} step(s) completed successfully",
             "✓".green(),
@@ -141,12 +163,20 @@ pub(super) async fn run_pipeline(
             println!("{}", "Updated rvc.lock with successful steps".dimmed());
         }
 
+        if let Some(handle) = live_handle {
+            handle.signal_done(false);
+        }
+
         std::process::exit(1);
     }
 
     if !dry_run {
         crate::gitignore::update_gitignore(base_dir, &config)
             .with_context(|| "Failed to update .gitignore")?;
+    }
+
+    if let Some(handle) = live_handle {
+        handle.signal_done(pipeline_ok);
     }
 
     Ok(())

@@ -16,6 +16,7 @@ pub fn run_rvc(root: &Path, args: &[&str]) -> (bool, String) {
     let bin = env!("CARGO_BIN_EXE_rvc");
     let out = Command::new(bin)
         .current_dir(root)
+        .env("RVC_NO_OPEN", "1")
         .args(args)
         .output()
         .expect("run rvc");

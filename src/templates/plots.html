@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{PAGE_TITLE}}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega@6"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-lite@6"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-embed@7"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+  <style>
+    /* Vega-embed overrides — Tailwind can't target vendor-generated elements */
+    .vega-embed { width: 100%; }
+    .vega-embed .chart-wrapper { width: 100%; }
+    .vega-embed > svg { width: 100% !important; height: auto !important; display: block; }
+  </style>
+</head>
+<body class="font-sans max-w-screen-xl mx-auto p-6 bg-gray-50 text-gray-700">
+  <h1 class="font-light text-2xl text-gray-500 border-b border-gray-200 pb-3 mb-6 flex items-center gap-3">
+    {{PAGE_TITLE}} {{BADGE}}
+  </h1>
+  <div id="charts"></div>
+  {{DAG_HTML}}
+  <script>
+    if (typeof mermaid !== 'undefined') {
+      mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+    }
+
+    // Render a structured summary table (2D array: first row = headers, rest = data).
+    function renderSummary(container, data) {
+      if (!data || data.length === 0) return;
+      var table = document.createElement('table');
+      table.className = 'text-sm w-full whitespace-nowrap';
+      var thead = document.createElement('thead');
+      var tr = document.createElement('tr');
+      for (var i = 0; i < data[0].length; i++) {
+        var th = document.createElement('th');
+        th.textContent = data[0][i];
+        th.className = 'text-right font-semibold text-gray-500 px-2.5 py-1 border-b border-gray-100';
+        tr.appendChild(th);
+      }
+      thead.appendChild(tr);
+      table.appendChild(thead);
+      var tbody = document.createElement('tbody');
+      for (var r = 1; r < data.length; r++) {
+        tr = document.createElement('tr');
+        for (var c = 0; c < data[r].length; c++) {
+          var td = document.createElement('td');
+          td.textContent = data[r][c];
+          td.className = c === 0
+            ? 'text-left text-gray-400 font-medium px-2.5 py-1 border-b border-gray-100'
+            : 'text-right px-2.5 py-1 border-b border-gray-100';
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      container.appendChild(table);
+    }
+
+    // renderAll is a global so the live-mode poll script can call it.
+    // Each section has { step, charts: [{ spec, summary? }, ...] }.
+    function renderAll(sections) {
+      var container = document.getElementById('charts');
+      if (!sections || sections.length === 0) {
+        container.innerHTML = '<p class="text-center text-gray-400 py-16 text-lg">No plottable metrics found.</p>';
+        return;
+      }
+      container.innerHTML = '';
+      var chartIdx = 0;
+      for (var s = 0; s < sections.length; s++) {
+        var sec = sections[s];
+        var panel = document.createElement('div');
+        panel.className = 'mb-8';
+
+        var heading = document.createElement('h2');
+        heading.textContent = sec.step;
+        heading.className = 'font-light text-xl text-gray-500 mt-7 mb-3';
+        panel.appendChild(heading);
+
+        // Attach panel before embedding charts so #chart-* exists in the DOM.
+        container.appendChild(panel);
+
+        for (var c = 0; c < sec.charts.length; c++) {
+          var entry = sec.charts[c];
+          var card = document.createElement('div');
+          card.className = 'bg-white rounded-lg p-5 mb-4 shadow-sm overflow-hidden';
+
+          var plotDiv = document.createElement('div');
+          plotDiv.id = 'chart-' + chartIdx;
+          card.appendChild(plotDiv);
+
+          if (entry.summary) {
+            renderSummary(card, entry.summary);
+          }
+
+          panel.appendChild(card);
+          vegaEmbed('#chart-' + chartIdx, entry.spec, {
+            actions: false,
+            renderer: 'svg',
+            config: {
+              axis: { labelFontSize: 13, titleFontSize: 13 },
+              legend: { labelFontSize: 13, titleFontSize: 13 },
+              header: { labelFontSize: 13, titleFontSize: 13 },
+              title: { fontSize: 15, fontWeight: 'normal', anchor: 'middle' }
+            }
+          }).catch(console.error);
+          chartIdx++;
+        }
+      }
+    }
+
+    var initialSections = {{SECTIONS_JSON}};
+    renderAll(initialSections);
+
+    {{POLL_SCRIPT}}
+  </script>
+</body>
+</html>

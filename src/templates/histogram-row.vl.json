@@ -1,0 +1,31 @@
+{
+  "width": 1270,
+  "height": 120,
+  "data": { "values": [] },
+  "transform": [],
+  "layer": [
+    {
+      "mark": { "type": "bar", "binSpacing": 1 },
+      "encoding": {
+        "x": {
+          "field": "bin",
+          "type": "ordinal",
+          "title": "",
+          "sort": [],
+          "axis": { "labelAngle": 0, "labels": true }
+        },
+        "y": { "field": "value", "type": "quantitative", "title": "" },
+        "color": {
+          "field": "ref",
+          "type": "nominal",
+          "title": null,
+          "sort": [],
+          "scale": { "domain": [], "range": [] },
+          "legend": { "orient": "bottom" }
+        },
+        "tooltip": []
+      }
+    }
+  ],
+  "title": { "text": "", "anchor": "start", "fontSize": 13 }
+}

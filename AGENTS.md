@@ -17,6 +17,7 @@ This repo contains the RVC CLI for managing data pipeline steps, their dependenc
 - Avoid unit tests that mirror internal implementation details unless necessary.
 - When adding tests, prioritize coverage of real-world workflows.
 - Tests live in `tests/` and must be self-contained: generate any data they need locally, never fetch from the network or depend on external services.
+- Tests must never open external UI apps (browser windows, GUI tools). Use environment guards (e.g. `RVC_NO_OPEN=1`) in test command helpers.
 
 ## Examples
 
@@ -82,6 +83,19 @@ These rules exist to keep the codebase from drifting into accidental complexity.
 - Before adding a dependency, check if an existing one already covers the need.
 - Full-feature flags (e.g. `tokio = { features = ["full"] }`) should be narrowed to what's actually used when practical.
 
+### Plot rendering consistency rules
+
+- **Do not regress established plot layouts without explicit user approval.** If a user asks for fixes on top of an existing layout (e.g. faceted/vertical histogram design), preserve that design and make surgical changes instead of replacing chart structure.
+
+- Keep plots responsive through CSS scaling of the rendered SVG (`width: 100%`) rather than Vega autosize hacks that can produce zero-width charts.
+- Use a small, consistent typography scale across plots. Avoid ad-hoc per-chart font sizes.
+- Prefer metric-only chart titles in plot headers (no `step:` prefix, no extra `— column` suffix when redundant).
+- Flat metric plots should use a wrappable grid with a stable default column count (currently 3), and each panel height should be proportional to the number of rows (refs) shown in that panel.
+- Histogram x-axis tick labels should remain horizontal (no 45° labels) unless there is an explicit readability reason.
+- Remove redundant wording like `Ref` in axis/header/legend titles when the meaning is already obvious.
+- Keep chart structure in Vega-Lite templates under `src/templates/`; do not inline full chart specs in Rust code. Rust should prepare data/models and populate template fields (data values, titles, scales, axis labels/ticks, ordering).
+- Any change to plot layout/typography/title conventions must be covered by e2e checks in `tests/e2e_plots.rs`.
+
 ## Architecture
 
 High-level module boundaries:
@@ -89,10 +103,12 @@ High-level module boundaries:
 - `src/main.rs`: minimal entrypoint (CLI parse + dispatch into app layer).
 - `src/app/`: CLI orchestration by command:
   - `mod.rs`: top-level dispatch
+  - `shared.rs`: shared helpers (ref resolution, metric loading, step filtering)
   - `status.rs`: status command flow
   - `pipeline.rs`: run command flow
   - `dag.rs`: DAG command flow
   - `metrics.rs`: metrics command flow
+  - `plots.rs`: plots command flow (index.html/spec files, live mode)
 - `src/config.rs`: YAML parsing, variable interpolation, validated runtime config.
 - `src/dag.rs`: dependency graph computation and DAG rendering inputs.
 - `src/executor.rs`: step execution, caching hooks, status rendering.
@@ -101,6 +117,7 @@ High-level module boundaries:
   - `parse.rs`: JSON/NDJSON/YAML/CSV parsing
   - `format.rs`: single-metric rendering/serialization (plain, markdown, JSON)
   - `diff.rs`: multi-way resampling, alignment, delta computation
+- `src/plots.rs`: Vega-Lite chart generation and HTML rendering (uses templates from `src/templates/`).
 - `src/git.rs`: git/ref utilities for diff baselines.
 - `src/lock.rs`: lockfile model and persistence.
 - `src/hash.rs`: hashing and file/directory fingerprinting.

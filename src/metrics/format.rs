@@ -5,6 +5,36 @@ use indexmap::IndexMap;
 use tabled::builder::Builder;
 use tabled::settings::Style;
 
+/// Summary metadata for a timeseries metric.
+#[derive(Debug, Clone)]
+pub struct TimeseriesSummary {
+    pub points: String,
+    pub start: String,
+    pub end: String,
+    pub duration: String,
+}
+
+/// Compute summary metadata for a timeseries metric.
+pub fn summarize_timeseries(ts: &Timeseries) -> TimeseriesSummary {
+    let start_ts = ts
+        .points
+        .first()
+        .map(|p| p.timestamp.as_str())
+        .unwrap_or("");
+    let end_ts = ts.points.last().map(|p| p.timestamp.as_str()).unwrap_or("");
+    let duration = match (parse_timestamp(start_ts), parse_timestamp(end_ts)) {
+        (Some(s), Some(e)) => format_timedelta(e - s),
+        _ => "".to_string(),
+    };
+
+    TimeseriesSummary {
+        points: ts.points.len().to_string(),
+        start: format_human_timestamp(start_ts),
+        end: format_human_timestamp(end_ts),
+        duration,
+    }
+}
+
 /// Format metrics for display (raw content).
 pub fn format_metric(step_name: &str, metric_name: &str, data: &MetricContent) -> String {
     let mut out = String::new();
@@ -146,23 +176,14 @@ fn timeseries_markdown(
     show_all: bool,
     show_timestamps: bool,
 ) -> String {
-    let start_ts = ts
-        .points
-        .first()
-        .map(|p| p.timestamp.as_str())
-        .unwrap_or("");
-    let end_ts = ts.points.last().map(|p| p.timestamp.as_str()).unwrap_or("");
-    let duration = match (parse_timestamp(start_ts), parse_timestamp(end_ts)) {
-        (Some(s), Some(e)) => format_timedelta(e - s),
-        _ => "".to_string(),
-    };
+    let summary = summarize_timeseries(ts);
 
     let mut header_builder = Builder::default();
     header_builder.push_record(["field", "value"]);
-    header_builder.push_record(["points", ts.points.len().to_string().as_str()]);
-    header_builder.push_record(["start", format_human_timestamp(start_ts).as_str()]);
-    header_builder.push_record(["end", format_human_timestamp(end_ts).as_str()]);
-    header_builder.push_record(["duration", duration.as_str()]);
+    header_builder.push_record(["points", summary.points.as_str()]);
+    header_builder.push_record(["start", summary.start.as_str()]);
+    header_builder.push_record(["end", summary.end.as_str()]);
+    header_builder.push_record(["duration", summary.duration.as_str()]);
     let header_table = header_builder.build().with(Style::markdown()).to_string();
 
     let (headers, rows) = timeseries_rows(ts, points, show_all, show_timestamps);
@@ -371,21 +392,12 @@ pub fn format_timeseries_with_options(
     show_timestamps: bool,
 ) -> String {
     let mut out = String::new();
-    let start_ts = ts
-        .points
-        .first()
-        .map(|p| p.timestamp.as_str())
-        .unwrap_or("");
-    let end_ts = ts.points.last().map(|p| p.timestamp.as_str()).unwrap_or("");
-    let duration = match (parse_timestamp(start_ts), parse_timestamp(end_ts)) {
-        (Some(s), Some(e)) => format_timedelta(e - s),
-        _ => "".to_string(),
-    };
+    let summary = summarize_timeseries(ts);
     out.push_str(&format!("{}:{} (timeseries)\n", step_name, metric_name));
-    out.push_str(&format!("points: {}\n", ts.points.len()));
-    out.push_str(&format!("start: {}\n", format_human_timestamp(start_ts)));
-    out.push_str(&format!("end: {}\n", format_human_timestamp(end_ts)));
-    out.push_str(&format!("duration: {}\n", duration));
+    out.push_str(&format!("points: {}\n", summary.points));
+    out.push_str(&format!("start: {}\n", summary.start));
+    out.push_str(&format!("end: {}\n", summary.end));
+    out.push_str(&format!("duration: {}\n", summary.duration));
 
     if ts.points.is_empty() {
         out.push_str("  (empty)\n");
@@ -412,7 +424,10 @@ pub fn format_timeseries_with_options(
     }
     out.push('\n');
 
-    let start_time = parse_timestamp(start_ts);
+    let start_time = ts
+        .points
+        .first()
+        .and_then(|p| parse_timestamp(&p.timestamp));
 
     for (_idx, point_opt) in &summary {
         match point_opt {
@@ -485,7 +500,7 @@ pub fn format_human_timestamp(timestamp: &str) -> String {
     timestamp.to_string()
 }
 
-pub(crate) fn parse_timestamp(timestamp: &str) -> Option<i128> {
+pub fn parse_timestamp(timestamp: &str) -> Option<i128> {
     if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(timestamp) {
         return Some(dt.timestamp_micros() as i128);
     }
