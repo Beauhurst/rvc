@@ -4,4 +4,3 @@ each line will be processed by the pipeline
 modified content here
 another change
 new-line
-another-line

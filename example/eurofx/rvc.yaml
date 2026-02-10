@@ -1,3 +1,8 @@
+settings:
+  algorithm: blake2b
+  remote: s3://rvc-store/rvc-bucket
+  endpoint: http://0.0.0.0:4566
+
 vars:
   DATA_URL: https://csvbase.com/table-munger/eurofxref-hist.csv
   DATA_DIR: data

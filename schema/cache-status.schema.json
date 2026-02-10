@@ -1,0 +1,51 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "RVC Cache Status Output",
+  "description": "Cache status for all artifacts in the lockfile. Manifest artifacts are expanded: each manifest includes entries for all its member files.",
+  "type": "object",
+  "required": ["artifacts"],
+  "additionalProperties": false,
+  "properties": {
+    "artifacts": {
+      "type": "array",
+      "description": "List of all cache artifacts. Manifests appear first, followed by their member files.",
+      "items": {
+        "type": "object",
+        "required": ["path", "roles"],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Declared path from rvc.yaml/rvc.lock"
+          },
+
+          "cache": {
+            "type": "string",
+            "description": "Local cache path when artifact is fully present"
+          },
+          "remote": {
+            "type": "string",
+            "description": "Remote S3 URL when artifact is marked as pushed"
+          },
+          "manifest": {
+            "type": "boolean",
+            "description": "Present only when true; indicates directory-manifest artifact"
+          },
+          "manifest_files": {
+            "type": "integer",
+            "description": "Number of files in manifest (only present for manifest artifacts)"
+          },
+          "ignored": {
+            "type": "boolean",
+            "description": "Present only when true; indicates persist:true artifact ignored by cache sync"
+          },
+          "roles": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "All step roles referencing this artifact hash"
+          }
+        }
+      }
+    }
+  }
+}

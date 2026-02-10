@@ -25,6 +25,7 @@ steps:
         path: out/report.txt
         hash: 44a85ab76f667b77c5fa43349ac6a5a2fb9a64a848800135ae83187c161161bcbf527119b4316144ff06e0b6f6ee57cbeb2574f2762326e05243b91d5ceec6b6
         size: 81
+        persist: true
     params:
       AGE_BIN: '10'
     metrics:
@@ -59,25 +60,25 @@ steps:
     outputs:
       MODEL:
         path: models/survival_net.pt
-        hash: bae85d95d0dace6fb03e194e18b80101d088feb25beca589b6fc33b93437b8484f35ced86bda7dd102a7eef0a889b88d36c5304136c6e659c024c00bd2d3aa51
-        size: 8465
+        hash: b1adbb5b292359c4c2f03f95c934f68a2c6c59c8e5c98427a810b6d5afc48124aa995df75362b8de9f86069c06177f0e434da3796cd88dc7b0e55693e65a15c0
+        size: 73361
       PREPROCESS:
         path: models/preprocess.json
-        hash: 25f5a381a514321374d9305082c9051522529d46d44a8c3989ce1a0af699a66e0ca055497c7568f3eb35cb82df4af544071fa6c872539dd180cb6337754702bf
-        size: 737
+        hash: 773a1592a5b718b263c817d16c04fe0639d7ce5d36e2a06add93043fcbaacf941082855c5670d3ab65359962ba250930d0366f0f22ea30459d43ba6dd42983b4
+        size: 738
     params:
       EPOCHS: '20'
       LEARNING_RATE: '0.001'
-      HIDDEN_SIZE: '32'
-      BATCH_SIZE: '32'
+      HIDDEN_SIZE: '128'
+      BATCH_SIZE: '16'
     metrics:
       TRAINING_LOG:
         path: out/training_log.json
-        hash: 245bc39bc649becbaa9103eeaf54a167a8db3082aa753947bfe99dc2f9c4832b7ad258a661802fc86aebae6e81c16c660745f6ff8efa407acc42fb70aab0362b
-        size: 2883
+        hash: a939ab83c0d69d1d8da22103c8a4778ed563d13c5568867687fb63bb788ecc73d4e914ecaa37af02f8925cfda5b7f2ce84a1567acaaf5a6e37d1b9ae309afbe4
+        size: 2887
       FINAL_METRICS:
         path: out/train_metrics.json
-        hash: ef05c49d7dffeabd3b580a366719f0c19707a557ff81fb1faad88341aff0e1e1d406808305a88604a53b5b8706fab951f490286389c62c3f1e600099734e6434
+        hash: eadb82a5de08748c658899b58261a003f97eef1089c419cf2d63f4a88368a1d03b3dab64e7c49bf0858f056a6363943eb5b5feb379ad729a6c4bf4ba1d130331
         size: 161
   split:
     cmd: uv run split.py
@@ -112,19 +113,19 @@ steps:
         size: 13274
       MODEL:
         path: models/survival_net.pt
-        hash: c0a1ef0d7ce4fb88f56cd542bd76475ce743c7f6980dec10c67897aa0de8a2e2876fd6cbbad81fd0ece106fa4a1b3d011804a5de8fcb7e2cdac1b6f392874d20
-        size: 8465
+        hash: b1adbb5b292359c4c2f03f95c934f68a2c6c59c8e5c98427a810b6d5afc48124aa995df75362b8de9f86069c06177f0e434da3796cd88dc7b0e55693e65a15c0
+        size: 73361
       PREPROCESS:
         path: models/preprocess.json
-        hash: 25f5a381a514321374d9305082c9051522529d46d44a8c3989ce1a0af699a66e0ca055497c7568f3eb35cb82df4af544071fa6c872539dd180cb6337754702bf
-        size: 737
+        hash: 773a1592a5b718b263c817d16c04fe0639d7ce5d36e2a06add93043fcbaacf941082855c5670d3ab65359962ba250930d0366f0f22ea30459d43ba6dd42983b4
+        size: 738
     deps:
       evaluate.py:
         path: evaluate.py
-        hash: a02ecf9d47de0b605046a8a52e3ea064cf90d3077eb106264e989d9bbc674cdf0acecb451b4ab461ade72c687611c3c9c780f05b5400d1de2c8d79980d090b7c
-        size: 3501
+        hash: 2476888513e8f11ffecf04dde99684e8eb50fecf1b153fb9f119cde33710a64105a36701a6c2164e9ea1d7024831f27ec6ca46baa1b39c28e1291d8cef8a4d29
+        size: 3531
     metrics:
       EVAL_METRICS:
         path: out/eval_metrics.json
-        hash: 351d2dba92ca92c28cc49990cc65ce4e03d97ba1f8b019ba68cd26af5ee28214fe7668e92559a5738b6c29098a919b9e0f2c5cba670429491153b81ffbe926e1
+        hash: fa315aa0ab905c02da7a6c99403afa1decfbbeea8c089d940d6567bd6a2f6894fadd65b803f0c80060909352d3bd346b21985fd145e197dfa19e4897e807de13
         size: 114

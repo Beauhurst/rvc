@@ -11,9 +11,10 @@ pub mod lock;
 pub mod mermaid;
 pub mod metrics;
 pub mod plots;
+pub mod remote;
 pub mod step;
 
-pub use cli::{Cli, Commands};
+pub use cli::{CacheCommands, Cli, Commands};
 pub use config::RvcConfig;
 pub use dag::Dag;
 pub use error::{Result, RvcError};

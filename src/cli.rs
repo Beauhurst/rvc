@@ -55,6 +55,14 @@ pub enum Commands {
         /// Specific steps to check
         #[arg(value_name = "STEP")]
         steps: Vec<String>,
+
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+
+        /// Output as YAML
+        #[arg(long)]
+        yaml: bool,
     },
 
     /// Output the pipeline DAG
@@ -90,6 +98,12 @@ pub enum Commands {
         /// Show only current working tree (no diff)
         #[arg(long)]
         no_diff: bool,
+    },
+
+    /// Manage pipeline cache (push/pull/status)
+    Cache {
+        #[command(subcommand)]
+        command: CacheCommands,
     },
 
     /// Show metrics from the current run
@@ -138,6 +152,65 @@ pub enum Commands {
         /// Hide deltas in diff output
         #[arg(long, conflicts_with = "deltas")]
         no_deltas: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum CacheCommands {
+    /// Push cache files to remote storage (S3-compatible)
+    Push {
+        /// Specific steps to push (default: all steps in lock)
+        #[arg(value_name = "STEP")]
+        steps: Vec<String>,
+
+        /// Number of concurrent transfers (default: number of CPU cores)
+        #[arg(short, long)]
+        jobs: Option<usize>,
+
+        /// Ignore etag cache and re-upload all files
+        #[arg(short, long)]
+        force: bool,
+    },
+
+    /// Pull cache files from remote storage and restore to workspace
+    Pull {
+        /// Specific steps to pull (default: all steps in lock)
+        #[arg(value_name = "STEP")]
+        steps: Vec<String>,
+
+        /// Number of concurrent transfers (default: number of CPU cores)
+        #[arg(short, long)]
+        jobs: Option<usize>,
+
+        /// Ignore local cache and re-download all files
+        #[arg(short, long)]
+        force: bool,
+    },
+
+    /// Show cache presence/push status for locked artifacts
+    Status {
+        /// Specific steps to inspect (default: all steps in lock)
+        #[arg(value_name = "STEP")]
+        steps: Vec<String>,
+
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+
+        /// Output as YAML
+        #[arg(long)]
+        yaml: bool,
+    },
+
+    /// Clean cache entries that are not referenced by current lock/branches/tags
+    Clean {
+        /// Ignore tags when collecting referenced locks
+        #[arg(long)]
+        ignore_tags: bool,
+
+        /// Ignore branches when collecting referenced locks
+        #[arg(long)]
+        ignore_branches: bool,
     },
 }
 

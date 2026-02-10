@@ -37,6 +37,10 @@ chrono = "0.4.43"
 tabled = "0.20.0"
 git2 = "0.20.4"
 reflink-copy = "0.1.28"
+rust-s3 = { version = "0.37", default-features = false, features = ["tokio-rustls-tls"] }
+aws-config = "=0.55.3"
+aws-credential-types = "=0.55.3"
+aws-types = "=0.55.3"
 
 [dev-dependencies]
 tempfile = "3"

@@ -1,5 +1,7 @@
 settings:
   algorithm: blake2b
+  remote: s3://rvc-store/rvc-bucket
+  endpoint: http://0.0.0.0:4566
 
 vars:
   data_dir: data

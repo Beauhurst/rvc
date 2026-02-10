@@ -10,6 +10,7 @@ This repo contains the RVC CLI for managing data pipeline steps, their dependenc
 - Prefer straightforward, terse wording in documentation and comments.
 - Documentation should explain intent and behaviour, not just restate code.
 - Favour readability over clever abstractions.
+- Use British English
 
 ## Testing Guidelines
 
@@ -41,7 +42,7 @@ These rules exist to keep the codebase from drifting into accidental complexity.
 
 ### Don't duplicate logic across output formats
 
-- When the same data must be rendered in multiple formats (terminal, markdown, JSON, YAML), factor the *data assembly* into a shared path and keep only the *serialisation* format-specific. Two functions that compute the same deltas, iterate the same samples, and build the same column lists but differ only in `push_str` vs `builder.push_record` are a maintenance hazard.
+- When the same data must be rendered in multiple formats (terminal, markdown, JSON, YAML), factor the _data assembly_ into a shared path and keep only the _serialisation_ format-specific. Two functions that compute the same deltas, iterate the same samples, and build the same column lists but differ only in `push_str` vs `builder.push_record` are a maintenance hazard.
 - The pattern to follow: one function produces a format-neutral intermediate (e.g. a `Vec<Row>`), then thin format functions consume it.
 
 ### Metrics diff pipeline contract
@@ -50,7 +51,7 @@ These rules exist to keep the codebase from drifting into accidental complexity.
 - Diff computation must have a single entry path. In the current code, that path is `compute_metric_diffs()` + `build_multi_ref_table()` in `src/app/metrics.rs`.
 - Renderers must be serialization-only. They may not resample, recompute deltas, or rebuild comparison tables.
 - If a new output format is added, it must consume the existing format-neutral diff model; do not add a parallel diff implementation.
-- Any behavior differences (2-way vs multi-way defaults, mixed-kind fallback, per-kind table shape) must be explicitly documented in code comments near the decision point and covered by e2e tests.
+- Any behaviour differences (2-way vs multi-way defaults, mixed-kind fallback, per-kind table shape) must be explicitly documented in code comments near the decision point and covered by e2e tests.
 
 ### One concept, one place
 
@@ -126,8 +127,8 @@ High-level module boundaries:
 Design principles:
 
 - Keep command orchestration in `app/`; keep domain logic in dedicated modules.
-- Prefer deterministic behavior for graph traversal and rendering.
-- Default to end-to-end tests for behavior and regressions.
+- Prefer deterministic behaviour for graph traversal and rendering.
+- Default to end-to-end tests for behaviour and regressions.
 - Keep functions explicit and single-purpose over clever abstraction.
 
 ## Known Technical Debt

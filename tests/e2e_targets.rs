@@ -91,6 +91,68 @@ steps:
 }
 
 #[test]
+fn e2e_run_algorithm_change_does_not_fail_dependency_checks() {
+    let td = TempDir::new().expect("temp dir");
+    let root = td.path();
+
+    let yaml_md5 = r#"
+steps:
+  a:
+    cmd: |
+      mkdir -p out
+      echo a > out/a.txt
+    outputs:
+      A_OUT: out/a.txt
+
+  b:
+    cmd: |
+      mkdir -p out
+      echo b > out/b.txt
+    inputs:
+      A: out/a.txt
+    outputs:
+      B_OUT: out/b.txt
+"#;
+    write_file(root, "rvc.yaml", yaml_md5);
+
+    let (ok, out) = run_rvc(root, &["run"]);
+    assert!(ok, "initial run failed:\n{out}");
+
+    let yaml_blake = r#"
+settings:
+  algorithm: blake2b
+
+steps:
+  a:
+    cmd: |
+      mkdir -p out
+      echo a > out/a.txt
+    outputs:
+      A_OUT: out/a.txt
+
+  b:
+    cmd: |
+      mkdir -p out
+      echo b > out/b.txt
+    inputs:
+      A: out/a.txt
+    outputs:
+      B_OUT: out/b.txt
+"#;
+    write_file(root, "rvc.yaml", yaml_blake);
+
+    let (ok, out) = run_rvc(root, &["run"]);
+    assert!(
+        ok,
+        "run after algorithm change should not fail dependency checks:\n{out}"
+    );
+    assert!(
+        !out.contains("Dependency") && !out.contains("not up to date"),
+        "unexpected dependency failure:\n{out}"
+    );
+}
+
+#[test]
 fn e2e_run_target_force_downstream() {
     let td = TempDir::new().expect("temp dir");
     let root = td.path();

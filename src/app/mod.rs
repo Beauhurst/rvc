@@ -1,4 +1,4 @@
-use crate::{Cli, Commands};
+use crate::{CacheCommands, Cli, Commands};
 use anyhow::Result;
 use std::path::Path;
 
@@ -6,6 +6,7 @@ mod dag;
 mod metrics;
 mod pipeline;
 pub(crate) mod plots;
+mod remote;
 mod shared;
 mod status;
 
@@ -21,8 +22,11 @@ pub async fn run(cli: Cli) -> Result<()> {
     let lock_path = base_dir.join("rvc.lock");
 
     match cli.command {
-        Commands::Status { steps } => {
-            status::run_status(&cli.file, &lock_path, &base_dir, &steps)?;
+        Commands::Status { steps, json, yaml } => {
+            if json && yaml {
+                return Err(anyhow::anyhow!("Choose only one of --json or --yaml"));
+            }
+            status::run_status(&cli.file, &lock_path, &base_dir, &steps, json, yaml)?;
         }
         Commands::Run {
             steps,
@@ -47,6 +51,83 @@ pub async fn run(cli: Cli) -> Result<()> {
             )
             .await?;
         }
+        Commands::Cache { command } => match command {
+            CacheCommands::Push {
+                steps,
+                jobs,
+                force,
+            } => {
+                let jobs = jobs.unwrap_or_else(|| {
+                    std::thread::available_parallelism()
+                        .map(|p| p.get())
+                        .unwrap_or(4)
+                });
+                remote::run_push(
+                    &cli.file,
+                    &lock_path,
+                    &base_dir,
+                    cli.dry_run,
+                    cli.verbose,
+                    &steps,
+                    jobs,
+                    force,
+                )
+                .await?;
+            }
+            CacheCommands::Pull {
+                steps,
+                jobs,
+                force,
+            } => {
+                let jobs = jobs.unwrap_or_else(|| {
+                    std::thread::available_parallelism()
+                        .map(|p| p.get())
+                        .unwrap_or(4)
+                });
+                remote::run_pull(
+                    &cli.file,
+                    &lock_path,
+                    &base_dir,
+                    cli.dry_run,
+                    cli.verbose,
+                    &steps,
+                    jobs,
+                    force,
+                )
+                .await?;
+            }
+            CacheCommands::Status {
+                steps,
+                json,
+                yaml,
+            } => {
+                if json && yaml {
+                    return Err(anyhow::anyhow!("Choose only one of --json or --yaml"));
+                }
+                remote::run_cache_status(
+                    &cli.file,
+                    &lock_path,
+                    &base_dir,
+                    &steps,
+                    json,
+                    yaml,
+                )?;
+            }
+            CacheCommands::Clean {
+                ignore_tags,
+                ignore_branches,
+            } => {
+                remote::run_cache_clean(
+                    &cli.file,
+                    &lock_path,
+                    &base_dir,
+                    ignore_tags,
+                    ignore_branches,
+                    cli.dry_run,
+                    cli.verbose,
+                )?;
+            }
+        },
         Commands::Dag {
             format,
             direction,

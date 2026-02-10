@@ -29,6 +29,20 @@ pub struct Settings {
     /// Hash algorithm: md5, sha256, blake2b
     #[serde(default)]
     pub algorithm: AlgorithmSetting,
+
+    /// Remote storage URL for push/pull (e.g. s3://bucket/prefix)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
+
+    /// Custom S3 endpoint URL for S3-compatible services (e.g. MinIO, R2).
+    /// Optional when AWS configuration already provides an endpoint URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+
+    /// AWS region for remote cache operations.
+    /// Optional when a default region is resolved by AWS configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

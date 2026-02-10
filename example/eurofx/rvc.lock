@@ -1,5 +1,5 @@
 version: ''
-algorithm: md5
+algorithm: blake2b
 steps:
   download:
     cmd: |
@@ -8,7 +8,7 @@ steps:
     outputs:
       RAW:
         path: data/eurofxref-hist.csv
-        hash: 2eaf424287eb3ba5a23c0d8b7eecdd4f
+        hash: ecbe191ddd71472415d3311cbd5e8ec51ff56fa70ede4792fb146e9f8d9b5d2c230a75fd33332447782ea4258f9a9d46507a3a5337f77c1bb0f6e86b19d867b9
         size: 8067261
   extremes:
     cmd: |
@@ -31,17 +31,17 @@ steps:
     inputs:
       RAW:
         path: data/eurofxref-hist.csv
-        hash: 2eaf424287eb3ba5a23c0d8b7eecdd4f
+        hash: ecbe191ddd71472415d3311cbd5e8ec51ff56fa70ede4792fb146e9f8d9b5d2c230a75fd33332447782ea4258f9a9d46507a3a5337f77c1bb0f6e86b19d867b9
         size: 8067261
     outputs:
       EXTREMES:
         path: out/extremes.csv
-        hash: 1f28d45d9012769c80ad0141a9ddc837
+        hash: 1e9e171ffc322f53fd6f20fee0a25cf0bc7e86e2663c3815fdf9510cffe39a8d910579bd31a00f0813bfd7ddba2b32a946d8d7237fd90bd7c22000cc9bfa3ceb
         size: 1571
     metrics:
       EXTREMES_METRIC:
         path: out/extremes_metric.json
-        hash: bad1767e9bf5ce92c935fe74b31c9b44
+        hash: 5b6b7300ee07533080ebe57acbba423f996897c4bbbfec9f40d832b7b75a7b548bbf5b0fa9fce1f63372d9496df9ecec6565ea0d6dbd4890807fa5ccafbbd492
         size: 19
   filter_majors:
     cmd: |
@@ -52,17 +52,17 @@ steps:
     inputs:
       RAW:
         path: data/eurofxref-hist.csv
-        hash: 2eaf424287eb3ba5a23c0d8b7eecdd4f
+        hash: ecbe191ddd71472415d3311cbd5e8ec51ff56fa70ede4792fb146e9f8d9b5d2c230a75fd33332447782ea4258f9a9d46507a3a5337f77c1bb0f6e86b19d867b9
         size: 8067261
     outputs:
       MAJORS:
         path: out/majors.csv
-        hash: 174af3c1b26ede97347ea6164988d8e7
+        hash: a17efd552ff1b8141f2716dbf602fb099c4a1e993dc20a15b3c85ca0bdbbecd4b098f71c7bc0946fa29a0a4e67f304b6debbb839a8b9aee4d80c9ba123ce75e8
         size: 115215
     metrics:
       MAJORS_METRIC:
         path: out/majors_metric.json
-        hash: 6c1fb634dbc64b771b3dea0f16d7d8bb
+        hash: bc25349247a8385b30b04ac4c26645554075ff8ba7dc10a54c8ae5b2c8ba2e0f75d534c759a1a73afa0d70203643010381b85f83a559eb71d7ba0921f345f758
         size: 15
   monthly_avg:
     cmd: |
@@ -83,17 +83,17 @@ steps:
     inputs:
       RAW:
         path: data/eurofxref-hist.csv
-        hash: 2eaf424287eb3ba5a23c0d8b7eecdd4f
+        hash: ecbe191ddd71472415d3311cbd5e8ec51ff56fa70ede4792fb146e9f8d9b5d2c230a75fd33332447782ea4258f9a9d46507a3a5337f77c1bb0f6e86b19d867b9
         size: 8067261
     outputs:
       MONTHLY:
         path: out/monthly_avg_2024.csv
-        hash: 1d3718ba38b8ad2402204c4dcc5da364
+        hash: 8938f5f761bb1bd3720c7172af489e8edc1b3ba5b4a154b745c6614c9fbcbeb09632facb018f9b6c65dec7ba50dfe66783db0db03e3b317bcd5b88844a2df064
         size: 5322
     metrics:
       MONTHLY_METRIC:
         path: out/monthly_metric.json
-        hash: 5b437da78a66cf4e7c860ccc63fad16f
+        hash: 96f203152be5b75ac3a7b0982613258e69fd928d6ddf3d8c6d0abd8ccc829e4f3f710fda23131c6a50b41be732dcd7a9e2ab3ed27eaf2fe261fa03f585463431
         size: 14
   summary:
     cmd: |
@@ -114,18 +114,19 @@ steps:
     inputs:
       MAJORS:
         path: out/majors.csv
-        hash: 174af3c1b26ede97347ea6164988d8e7
+        hash: a17efd552ff1b8141f2716dbf602fb099c4a1e993dc20a15b3c85ca0bdbbecd4b098f71c7bc0946fa29a0a4e67f304b6debbb839a8b9aee4d80c9ba123ce75e8
         size: 115215
       MONTHLY:
         path: out/monthly_avg_2024.csv
-        hash: 1d3718ba38b8ad2402204c4dcc5da364
+        hash: 8938f5f761bb1bd3720c7172af489e8edc1b3ba5b4a154b745c6614c9fbcbeb09632facb018f9b6c65dec7ba50dfe66783db0db03e3b317bcd5b88844a2df064
         size: 5322
       EXTREMES:
         path: out/extremes.csv
-        hash: 1f28d45d9012769c80ad0141a9ddc837
+        hash: 1e9e171ffc322f53fd6f20fee0a25cf0bc7e86e2663c3815fdf9510cffe39a8d910579bd31a00f0813bfd7ddba2b32a946d8d7237fd90bd7c22000cc9bfa3ceb
         size: 1571
     outputs:
       REPORT:
         path: out/summary.txt
-        hash: 23033ed0feebae0646d444137e38c0bb
+        hash: cde293a829a760f14ca767baa510f28124fa0c6d4311190716b79c1015694033f119715b7774abb17b16d7b1c01db3cf5180d9c8e02a0f1736719249ac319f9c
         size: 649
+        persist: true

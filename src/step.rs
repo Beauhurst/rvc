@@ -344,7 +344,7 @@ impl Step {
                 let size = get_path_size(&file_path).ok();
                 outputs.insert(
                     name.clone(),
-                    FileLock::new(output.path().to_string(), hash, size),
+                    FileLock::with_persist(output.path().to_string(), hash, size, output.persist()),
                 );
             }
         }

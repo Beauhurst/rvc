@@ -1,0 +1,55 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "RVC Status Output",
+  "type": "object",
+  "required": ["steps"],
+  "additionalProperties": false,
+  "properties": {
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Step name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "up_to_date",
+              "frozen",
+              "new_step",
+              "always_run",
+              "algorithm_changed",
+              "cmd_changed",
+              "inputs_changed",
+              "inputs_missing",
+              "deps_changed",
+              "deps_missing",
+              "params_changed",
+              "upstream_changed",
+              "outputs_missing",
+              "outputs_changed",
+              "metrics_missing",
+              "metrics_changed"
+            ],
+            "description": "Current step status"
+          },
+          "detail": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Names of changed/missing items (when applicable)"
+          },
+
+          "pushed": {
+            "type": "boolean",
+            "description": "Whether all cached outputs have been pushed to remote (only present when remote is configured)"
+          }
+        }
+      }
+    }
+  }
+}

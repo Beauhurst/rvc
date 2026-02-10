@@ -10,15 +10,14 @@ A pipeline is defined in a single `rvc.yaml` file. RVC resolves dependencies bet
 
 ```sh
 $ rvc status
-download  ✓ up to date
-analyze   ⚡ deps changed (analyze.py)
-split     ✓ up to date
-train     ⚡ upstream changed (analyze)
-evaluate  ✓ up to date
+⏺ download  up to date
+○ analyze   deps changed (analyze.py)
+◒ split     up to date
+○ train     upstream changed (analyze)
+◒ evaluate  up to date
 
 $ rvc run
-▶ analyze
-  ✓ completed in 1.2s
+Running analyze
 
 $ rvc metrics analyze:STATS
 analyze:STATS
@@ -47,6 +46,7 @@ analyze:STATS
 - [Running the Pipeline](#running-the-pipeline)
 - [Variables](#variables)
 - [Caching](#caching)
+- [Remote Cache](#remote-cache)
 - [The Lockfile](#the-lockfile)
 - [Gitignore Management](#gitignore-management)
 - [The DAG](#the-dag)
@@ -254,23 +254,22 @@ All five kinds trigger a re-run when they change. The distinction is in what els
 
 ```sh
 $ rvc status
-download  ✓ up to date
-analyze   ✓ up to date
-split     ✓ up to date
-train     ✓ up to date
-evaluate  ✓ up to date
+⏺ download  up to date
+◒ analyze   up to date
+○ split     params changed (VAL_RATIO)
+○ train     upstream changed (split)
+◒ evaluate  up to date
 ```
 
-Status symbols:
+Status symbols (plain output):
 
-| Symbol | Meaning                                                                 |
-| ------ | ----------------------------------------------------------------------- |
-| ✓      | Up to date                                                              |
-| ●      | New step, never run                                                     |
-| ⚡     | Changed (deps, inputs, outputs, params, metrics, cmd, or upstream step) |
-| ✗      | Missing files (inputs, outputs, deps, or metrics)                       |
-| ❄      | Frozen (skipped)                                                        |
-| ↻      | Always runs                                                             |
+| Symbol | Meaning                           |
+| ------ | --------------------------------- |
+| ⏺      | Step is up to date and pushed     |
+| ◒      | Step is up to date but not pushed |
+| ○      | Step is not up to date            |
+
+The reason text is coloured to match the symbol.
 
 Specific steps can be checked:
 
@@ -278,7 +277,7 @@ Specific steps can be checked:
 rvc status train evaluate
 ```
 
-Changes propagate: if `analyze` is stale, downstream steps like `train` will show `⚡ upstream changed (analyze)`.
+Changes propagate: if `analyze` is stale, downstream steps like `train` will show `○ upstream changed (analyze)`.
 
 ## Running the Pipeline
 
@@ -387,13 +386,268 @@ settings:
   algorithm: blake2b # default: md5. Also: sha256
 ```
 
-To clear the cache: `rm -rf .rvc/cache`
+To clean cache safely by lock/git refs, use `rvc cache clean`. Manual wipe is still possible with `rm -rf .rvc/cache`.
+
+## Remote Cache
+
+RVC can sync cached artifacts to/from S3-compatible storage for collaboration and CI workflows.
+
+Cache commands are **lock-driven**:
+
+- they operate on hashes referenced by `rvc.lock`
+- they use `persist: true` information stored in `rvc.lock`
+- persisted outputs are excluded from cache sync/restore
+
+Remote configuration is set **only** in `rvc.yaml`:
+
+```yaml
+settings:
+  remote: s3://my-bucket/project-prefix
+```
+
+There is no per-command remote override flag.
+
+### `rvc cache push`
+
+Upload cached artifacts to remote storage:
+
+```sh
+rvc cache push                   # push all cached artifacts in lock
+rvc cache push analyze           # push only analyze step artifacts
+rvc cache push analyze.output    # push only analyze outputs
+rvc cache push analyze.output.REPORT  # push specific output
+```
+
+Push tracks synced objects via ETag sidecars in cache (`.rvc/cache/... .etag`).
+
+- regular files: `<cache_rel>.etag`
+- manifests: `<manifest_rel>.etag`
+- manifest members: each member file has its own `.etag`
+
+`rvc cache push` uploads only what is missing for the selected artifacts (unless forced).
+
+Options:
+
+```sh
+rvc cache push --force           # re-upload even if ETag exists
+rvc cache push --dry-run         # show what would be uploaded
+rvc cache push --verbose         # detailed transfer progress
+rvc cache push --jobs N          # concurrent transfers (default: CPU cores)
+```
+
+Persist outputs are excluded from push (driven by `persist: true` in lock).
+
+### `rvc cache pull`
+
+Download artifacts from remote storage and restore them to the working tree:
+
+```sh
+rvc cache pull                   # pull all missing artifacts in lock
+rvc cache pull train             # pull only train step artifacts
+rvc cache pull train.input.DATA  # pull specific input
+```
+
+Pull only considers artifacts referenced by the current lock and excluded persisted outputs.
+
+Normal pull downloads artifacts that are missing from local cache.
+`--force` re-downloads selected artifacts from remote.
+
+Options:
+
+```sh
+rvc cache pull --force           # re-download selected artifacts
+rvc cache pull --dry-run         # show what would be downloaded/restored
+rvc cache pull --verbose         # detailed transfer progress
+rvc cache pull --jobs N          # concurrent transfers (default: CPU cores)
+```
+
+Artifacts are downloaded to `.rvc/cache`, then restored to workspace.
+For directory outputs, pull handles both the manifest and manifest member files.
+Persist outputs are never restored from cache.
+
+### `rvc cache status`
+
+Show cache presence and push status for locked artifacts:
+
+```sh
+rvc cache status                 # all artifacts in lock
+rvc cache status train           # train step only
+rvc cache status train.output.MODEL  # specific artifact
+```
+
+Plain output uses symbols to indicate state:
+
+| Symbol | State                                    |
+| ------ | ---------------------------------------- |
+| ⏺      | cached + pushed (green)                  |
+| ◒      | cached but not fully pushed (yellow)     |
+| 🞊      | persisted output, ignored by sync (gray) |
+| ○      | not cached, expected (red)               |
+
+For manifest artifacts in plain output, `⏺` is shown only when **manifest + all member files** are pushed (all relevant `.etag` sidecars exist).
+
+Example:
+
+```sh
+$ rvc cache status
+⏺ data/clean.csv
+◒ models/model.pkl
+🞊 out/report.txt
+○ metrics/train.json
+```
+
+Structured output includes full artifact details:
+
+```sh
+rvc cache status --json          # JSON output
+rvc cache status --yaml          # YAML output
+```
+
+Structured output rules:
+
+- each artifact entry is evaluated independently for `cache` and `remote`
+- manifest entries are expanded with one extra entry per manifest member file
+- member roles inherit the parent manifest step-role references
+
+JSON/YAML fields:
+
+- `path` — artifact path
+- `cache` — local cache path when present
+- `remote` — S3 URL when pushed
+- `manifest` — true for manifest entries only
+- `manifest_files` — manifest member count (manifest entries only)
+- `ignored` — true for persisted outputs (only present when true)
+- `roles` — step role references (`step.input.NAME` / `step.output.NAME`)
+
+### `rvc cache clean`
+
+Remove cache entries not referenced by any git branch or tag:
+
+```sh
+rvc cache clean                  # scan all branches/tags, delete unreferenced
+rvc cache clean --ignore-branches  # only scan tags
+rvc cache clean --ignore-tags    # only scan branches
+```
+
+Clean always keeps:
+
+1. Artifacts from current working tree lock
+2. Artifacts from locks in scanned git refs
+3. Manifest member files for kept manifests
+
+**ETag sidecars are deleted** alongside their cache objects.
+
+Options:
+
+```sh
+rvc cache clean --dry-run        # show what would be deleted
+rvc cache clean --verbose        # list all refs scanned and entries deleted
+```
+
+Default output:
+
+```sh
+$ rvc cache clean
+cache clean: scanned 8 refs, deleted 23 files, 142.3MB, remaining 1.8GB
+```
+
+Verbose output includes full ref list and deleted entries:
+
+```sh
+$ rvc cache clean --verbose --dry-run
+refs:
+  - (working tree)
+  - refs/heads/main
+  - refs/heads/feature-a
+  - refs/tags/v1.0
+  - refs/tags/v1.1
+delete:
+  - ab/abcd1234... (12.4KB)
+  - cd/cdef5678... (8.1MB)
+  - ef/ef901234... (134.2MB)
+cache clean: scanned 5 refs, would delete 3 files, 142.3MB, remaining 1.8GB
+```
+
+### Selectors
+
+All cache commands support fine-grained selectors:
+
+```sh
+<step>                           # all inputs/outputs for step
+<step>.input                     # all inputs for step
+<step>.output                    # all outputs for step
+<step>.input.<NAME>              # specific input
+<step>.output.<NAME>             # specific output
+```
+
+Multiple selectors can be combined:
+
+```sh
+rvc cache push analyze.output train.output.MODEL
+rvc cache status train.input evaluate.input
+```
+
+If a selector matches nothing, the command errors clearly:
+
+```sh
+$ rvc cache push nonexistent
+Error: No artifacts match selector(s): nonexistent
+```
+
+### Working with CI
+
+Common CI patterns:
+
+**Before pipeline execution** — pull only what's needed:
+
+```sh
+rvc cache pull
+rvc run
+```
+
+**After successful run** — push new artifacts:
+
+```sh
+rvc run
+rvc cache push
+```
+
+**Selective cache** — for large pipelines, cache only expensive steps:
+
+```sh
+rvc cache pull train
+rvc run
+rvc cache push train evaluate
+```
+
+**Cache validation** — check status before run:
+
+```sh
+rvc cache status --json > cache-status.json
+# parse JSON to determine whether to skip run or pull first
+```
 
 ## The Lockfile
 
-After each successful run, RVC writes `rvc.lock` — a YAML file that records the state of every step: the command that was run, the hashes of all inputs, deps, outputs, metrics, and the values of all params.
+After each successful run, RVC writes `rvc.lock` — a YAML file that records step command, inputs/deps/outputs/metrics hashes, params, and output cache semantics such as `persist: true`.
 
-This is how RVC knows what has changed. On the next `rvc status` or `rvc run`, the current state of files on disk is compared against what's recorded in the lockfile to determine which steps are stale.
+This lockfile is the source of truth for:
+
+- staleness checks (`rvc status`, `rvc run`)
+- cache sync/status behavior (`rvc cache push|pull|status`)
+
+That means cache commands do not need to re-read output persistence semantics from config history: they use what is recorded in the lock.
+
+Example output lock entry:
+
+```yaml
+outputs:
+  REPORT:
+    path: out/report.txt
+    hash: <...>
+    size: 108
+    persist: true
+```
 
 **Commit both `rvc.lock` and your metric files to git.** When diffing, RVC reads the lockfile from a git ref to discover which metrics exist and where they live, then reads the actual metric file contents from that same ref. If either is missing from git history, the diff will have nothing to compare against.
 
@@ -947,7 +1201,7 @@ rvc -d projects/titanic/rvc.yaml metrics --diff --ref main
 Each metric shape maps to a chart type:
 
 - **Flat metrics** → horizontal bar grid with delta labels, one panel per key, 3 columns
-- **Timeseries** → line chart per value column, refs as colored lines, cross-ref tooltip on hover at each x-step, summary stats table below
+- **Timeseries** → line chart per value column, refs as coloured lines, cross-ref tooltip on hover at each x-step, summary stats table below
 - **Histogram** → grouped bars by bin (one bar per ref), missing bins filled with 0, cross-ref tooltip on hover per bin
 
 ### Basic usage
@@ -1079,9 +1333,7 @@ Possible directions. This is a playground — these are ideas, not commitments.
 
 ### Near-term
 
-- [ ] **`rvc cache gc`** — garbage collection for the cache. Currently, `rm -rf .rvc/cache` is the only cleanup mechanism. A GC that retains only what the lockfile references would be an improvement.
 - [ ] **Metric thresholds** — declare assertions like `accuracy > 0.9` in `rvc.yaml`. Fail the run if metrics regress past a threshold.
-- [ ] **`rvc push` / `rvc pull`** — remote cache storage (S3, GCS, etc.). The largest missing piece for multi-person workflows.
 - [ ] **Terminal sparklines** — ASCII charts for timeseries metrics directly in the terminal.
 - [ ] **Step-level timing** — record execution duration in the lockfile. Surface trends across runs.
 

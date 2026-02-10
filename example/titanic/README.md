@@ -1,6 +1,6 @@
 # Titanic Example
 
-A complete RVC pipeline that downloads the Titanic dataset, analyzes survival patterns, and trains a neural network to predict survival.
+A complete RVC pipeline that downloads the Titanic dataset, analyses survival patterns, and trains a neural network to predict survival.
 
 ## DAG
 

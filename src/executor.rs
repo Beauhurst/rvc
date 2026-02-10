@@ -254,7 +254,9 @@ impl Executor {
             }
 
             let dep_status = dep_step.check_status(&self.lock, &self.base_dir, self.algorithm)?;
-            if dep_status.needs_run() {
+            // Algorithm changes are global lock metadata and should not block dependency
+            // ordering inside a run where dependencies are already being executed.
+            if dep_status.needs_run() && !matches!(dep_status, StepStatus::AlgorithmChanged) {
                 return Err(RvcError::DependencyNotUpToDate {
                     step: step.name.clone(),
                     dep: dep_name.to_string(),
@@ -760,7 +762,7 @@ fn cache_step_source_inputs(
     Ok(())
 }
 
-fn create_cache_link(src: &Path, dst: &Path) -> Result<()> {
+pub(crate) fn create_cache_link(src: &Path, dst: &Path) -> Result<()> {
     // Try copy-on-write clone first (fast, space-efficient on APFS/btrfs/XFS)
     if reflink_copy::reflink(src, dst).is_ok() {
         return Ok(());
@@ -868,55 +870,3 @@ fn num_cpus() -> usize {
         .unwrap_or(4)
 }
 
-/// Print step statuses in a compact, colorized table-like view.
-pub fn print_status(statuses: &[(String, StepStatus)]) {
-    if statuses.is_empty() {
-        println!("{}", "No steps found".yellow());
-        return;
-    }
-
-    let max_name_len = statuses.iter().map(|(n, _)| n.len()).max().unwrap_or(10);
-
-    for (name, status) in statuses {
-        let status_str = match status {
-            StepStatus::UpToDate => format!("{}", "✓ up to date".green()),
-            StepStatus::Frozen => format!("{}", "❄ frozen".blue()),
-            StepStatus::NewStep => format!("{}", "● new step".yellow()),
-            StepStatus::AlwaysRun => format!("{}", "↻ always run".cyan()),
-            StepStatus::AlgorithmChanged => format!("{}", "⚡ algorithm changed".red()),
-            StepStatus::CmdChanged => format!("{}", "⚡ command changed".red()),
-            StepStatus::InputsChanged(inputs) => {
-                format!("{} ({})", "⚡ inputs changed".red(), inputs.join(", "))
-            }
-            StepStatus::InputsMissing(inputs) => {
-                format!("{} ({})", "✗ inputs missing".red(), inputs.join(", "))
-            }
-            StepStatus::DepsChanged(deps) => {
-                format!("{} ({})", "⚡ deps changed".red(), deps.join(", "))
-            }
-            StepStatus::DepsMissing(deps) => {
-                format!("{} ({})", "✗ deps missing".red(), deps.join(", "))
-            }
-            StepStatus::ParamsChanged(params) => {
-                format!("{} ({})", "⚡ params changed".red(), params.join(", "))
-            }
-            StepStatus::UpstreamChanged(steps) => {
-                format!("{} ({})", "⚡ upstream changed".red(), steps.join(", "))
-            }
-            StepStatus::OutputsMissing(outputs) => {
-                format!("{} ({})", "✗ outputs missing".red(), outputs.join(", "))
-            }
-            StepStatus::OutputsChanged(outputs) => {
-                format!("{} ({})", "⚡ outputs changed".red(), outputs.join(", "))
-            }
-            StepStatus::MetricsMissing(metrics) => {
-                format!("{} ({})", "✗ metrics missing".red(), metrics.join(", "))
-            }
-            StepStatus::MetricsChanged(metrics) => {
-                format!("{} ({})", "⚡ metrics changed".red(), metrics.join(", "))
-            }
-        };
-
-        println!("{:width$}  {}", name, status_str, width = max_name_len);
-    }
-}

@@ -61,11 +61,37 @@ pub struct FileLock {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
+
+    /// Only present for outputs with persist: true (omitted if false)
+    #[serde(default, skip_serializing_if = "is_false_option")]
+    pub persist: Option<bool>,
+}
+
+fn is_false_option(v: &Option<bool>) -> bool {
+    matches!(v, None | Some(false))
 }
 
 impl FileLock {
     pub fn new(path: String, hash: String, size: Option<u64>) -> Self {
-        Self { path, hash, size }
+        Self {
+            path,
+            hash,
+            size,
+            persist: None,
+        }
+    }
+
+    pub fn with_persist(path: String, hash: String, size: Option<u64>, persist: bool) -> Self {
+        Self {
+            path,
+            hash,
+            size,
+            persist: if persist { Some(true) } else { None },
+        }
+    }
+
+    pub fn is_persist(&self) -> bool {
+        self.persist.unwrap_or(false)
     }
 }
 

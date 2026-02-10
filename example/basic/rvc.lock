@@ -6,13 +6,13 @@ steps:
     inputs:
       RAW:
         path: data/raw.txt
-        hash: 4e36133e08bf70c08a820cd0018867c3ed57c1867564efc16b7f602d5831543c225864f348b2713cbaf40951a99c76fc2faee0257afce4e234eee70cff389b0f
-        size: 190
+        hash: 93a0dfbb1f05adc0e0d2ec41ed56fb3085941c548b421e800253b5230f673411e5a11ea4a9de2ef156046286f16993d0b254af3a6e6c89fe9f1b182ca6d966eb
+        size: 177
     outputs:
       PREPARED:
         path: data/prepared.txt
-        hash: ce67588b3f89adf88ab6f4a6802cee5af7f1fc77f33510a39404ee6e7140044f293e33149294c1d24aa65c14f0352cf99e5f29b44491a8775429b5526009b2bc
-        size: 190
+        hash: 5f32b6e304cfb082bd388cbfdcc3b28ac51331a396f0653eb39244b75925be5bc8ac69749f0cd13499f5de495a3f6a02a9936ca5ed5e95b05bc3daf2ab976f99
+        size: 177
   process:
     cmd: |
       count=$(wc -w < "$PREPARED" | tr -d ' ')
@@ -20,23 +20,23 @@ steps:
     inputs:
       PREPARED:
         path: data/prepared.txt
-        hash: ce67588b3f89adf88ab6f4a6802cee5af7f1fc77f33510a39404ee6e7140044f293e33149294c1d24aa65c14f0352cf99e5f29b44491a8775429b5526009b2bc
-        size: 190
+        hash: 5f32b6e304cfb082bd388cbfdcc3b28ac51331a396f0653eb39244b75925be5bc8ac69749f0cd13499f5de495a3f6a02a9936ca5ed5e95b05bc3daf2ab976f99
+        size: 177
     outputs:
       WORD_COUNT:
         path: data/word_count.txt
-        hash: 45f3ea4986a8d3b68b57a9fab6abf5d05c906757207b5c45e891df9bd9e76f00cf13eb1bb547e579544b4e716c2fefc57c2e81d7912dfa276dc87b30096f0f4c
+        hash: f3ba6aa53ce800e83cd565c99e0feefb29eb3600331da84829b6ba998785770a280a3f7d17ff04236fe8e0c70a131a4bd52b450e51e980d4dde31ccf97be6dff
         size: 3
   generate_random_numbers:
     cmd: python3 generate_random_numbers.py
     inputs:
       PREPARED:
         path: data/prepared.txt
-        hash: ce67588b3f89adf88ab6f4a6802cee5af7f1fc77f33510a39404ee6e7140044f293e33149294c1d24aa65c14f0352cf99e5f29b44491a8775429b5526009b2bc
-        size: 190
+        hash: 5f32b6e304cfb082bd388cbfdcc3b28ac51331a396f0653eb39244b75925be5bc8ac69749f0cd13499f5de495a3f6a02a9936ca5ed5e95b05bc3daf2ab976f99
+        size: 177
       SEED:
         path: data/word_count.txt
-        hash: 45f3ea4986a8d3b68b57a9fab6abf5d05c906757207b5c45e891df9bd9e76f00cf13eb1bb547e579544b4e716c2fefc57c2e81d7912dfa276dc87b30096f0f4c
+        hash: f3ba6aa53ce800e83cd565c99e0feefb29eb3600331da84829b6ba998785770a280a3f7d17ff04236fe8e0c70a131a4bd52b450e51e980d4dde31ccf97be6dff
         size: 3
     deps:
       generate_random_numbers.py:
@@ -46,20 +46,20 @@ steps:
     outputs:
       RANDOM_NUMBERS:
         path: data/random.txt
-        hash: 038631abb4a5d8fd01a57f12b08ab4082e05c4f53d1281422946cdc41a544d26cdc37be80041ea121e1f60c480015dfee67c4bd2a47bc3c8c04c5c7a708e5ea2
-        size: 337
+        hash: cf4f799165a3d8a459b788995e8d655e1964ec14e1c2164efa5c00dc3faa3d8262868844fc32e6f54000310fb67c5da93f28e2d28f4ef25e64a9c72ba99b70f5
+        size: 316
     params:
       MIN_NUM: '-100'
       MAX_NUM: '100'
     metrics:
       RANDOM_STATS:
         path: out/r_stats.csv
-        hash: 70ae527aa6c32f5f187ec21ffdd387faa404b0470425566ad693fb9b439c671a3f0d8f1d65c563c73411927c88cf418b02a0e75a8b2daf5be49e276106dc4d42
-        size: 1142
+        hash: c06899412fb11dfe485746d275525f5f1b51e66d44c630a6fd9fba432d0ddfce1089b1ae306643a43c6ac5928e6dfcf93a93b01ce81dc1b669e0da88ded3c9cc
+        size: 1106
       RANDOM_STATS_JSON:
         path: out/r_stats.json
-        hash: 0d53c2ad5a38c7d55190f6709c4c5411b19dec10cb98a6243a7efa7a0d650ce7167b9a9c6181aa227db73c302e81091e04484672dd570e03d3d4af00213b3970
-        size: 2360
+        hash: 8b83af707208c7014c4aa9769c5efd24d21513e81c47793491fddcd7056d58eda5fd4f85e410b204abcf86cc977ce84766a7c6c5db107e346b91160eec7d0f69
+        size: 2286
   split:
     cmd: |
       #!/bin/bash
@@ -75,13 +75,13 @@ steps:
     inputs:
       RANDOM_NUMBERS:
         path: data/random.txt
-        hash: 038631abb4a5d8fd01a57f12b08ab4082e05c4f53d1281422946cdc41a544d26cdc37be80041ea121e1f60c480015dfee67c4bd2a47bc3c8c04c5c7a708e5ea2
-        size: 337
+        hash: cf4f799165a3d8a459b788995e8d655e1964ec14e1c2164efa5c00dc3faa3d8262868844fc32e6f54000310fb67c5da93f28e2d28f4ef25e64a9c72ba99b70f5
+        size: 316
     outputs:
       SPLIT_DIR:
         path: data/split
-        hash: 00ae8a2bbbe96cc2365fb1c83376747a4e30e8d80fb68361fd00751c0e47e027fc0ccf9743a4ed0ec21f7674add9f36cc31c54fd8f84e91f833c48a30bb8880f
-        size: 107
+        hash: 93b611eb3aaaa200628df94acb56ec661d2385c8c8256bfea8ef93035f72ec3830e7fca6e1d7de832abc9f4c336bcd0874dc014d35b712c059adb159b7c4f3e8
+        size: 100
   report:
     cmd: |
       {
@@ -101,19 +101,20 @@ steps:
     inputs:
       WORD_COUNT:
         path: data/word_count.txt
-        hash: 45f3ea4986a8d3b68b57a9fab6abf5d05c906757207b5c45e891df9bd9e76f00cf13eb1bb547e579544b4e716c2fefc57c2e81d7912dfa276dc87b30096f0f4c
+        hash: f3ba6aa53ce800e83cd565c99e0feefb29eb3600331da84829b6ba998785770a280a3f7d17ff04236fe8e0c70a131a4bd52b450e51e980d4dde31ccf97be6dff
         size: 3
       SPLIT_DIR:
         path: data/split
-        hash: 00ae8a2bbbe96cc2365fb1c83376747a4e30e8d80fb68361fd00751c0e47e027fc0ccf9743a4ed0ec21f7674add9f36cc31c54fd8f84e91f833c48a30bb8880f
-        size: 107
+        hash: 93b611eb3aaaa200628df94acb56ec661d2385c8c8256bfea8ef93035f72ec3830e7fca6e1d7de832abc9f4c336bcd0874dc014d35b712c059adb159b7c4f3e8
+        size: 100
     outputs:
       REPORT:
         path: out/report.txt
-        hash: a0d740c75cafa8129d8b9914583c13f131e58596e0a61f2a87d44a96d9a968bb6fba07f5371f982dccc24ea19e4efa6978a0582a8d72dfe4cedcf742e50d9b06
-        size: 116
+        hash: b67fb92bfb3cf3274282d529886711fadd61059acabacc656c3e1fd40d34a029554de643c8c11f6247f33fabd3257a1296acb283ef0d20bf3241daa3c77a5c85
+        size: 108
+        persist: true
     metrics:
       STATS:
         path: out/metrics.json
-        hash: 2e3f1002bc55c54d7420bb34eb7b855b487eab8363909edba97d3d19a37acd0de2a1a279e97555283ad586e20a3c3f8072f795a37802838fb2427d6ff78fa403
+        hash: e89b1fc599035f92809a96db0e3c0ba2de0407f50832d4fb007bcf9b522932966f77ef7290c51960524e055d930be06ec0d312e0a3a935c57f1dbfd6e6898cd2
         size: 65

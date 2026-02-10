@@ -1,5 +1,7 @@
 settings:
   algorithm: blake2b
+  remote: s3://rvc-store/rvc-bucket
+  endpoint: http://0.0.0.0:4566
 
 vars:
   data_dir: data
@@ -65,8 +67,8 @@ steps:
     params:
       EPOCHS: 20
       LEARNING_RATE: 0.001
-      HIDDEN_SIZE: 32
-      BATCH_SIZE: 32
+      HIDDEN_SIZE: 128
+      BATCH_SIZE: 16
     inputs:
       TRAIN: ${paths.data.TRAIN}
       VAL: ${paths.data.VAL}
