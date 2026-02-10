@@ -17,7 +17,9 @@ fn validate_schema(json_str: &str) {
     let instance: serde_json::Value = serde_json::from_str(json_str).unwrap();
     let result = compiled.validate(&instance);
     if let Err(errors) = result {
-        let msgs: Vec<String> = errors.map(|e| format!("{} at {}", e, e.instance_path)).collect();
+        let msgs: Vec<String> = errors
+            .map(|e| format!("{} at {}", e, e.instance_path))
+            .collect();
         panic!("Schema validation failed:\n  {}", msgs.join("\n  "));
     }
 }

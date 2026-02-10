@@ -12,8 +12,8 @@ use tokio::sync::Semaphore;
 use crate::config::RvcConfig;
 use crate::lock::RvcLock;
 use crate::remote::{
-    self, cache_rel_file, cache_rel_manifest, has_etag, parse_s3_url, resolve_cache_files,
-    s3_key, write_etag, CacheFile,
+    self, cache_rel_file, cache_rel_manifest, has_etag, parse_s3_url, resolve_cache_files, s3_key,
+    write_etag, CacheFile,
 };
 
 /// Resolved remote configuration.
@@ -114,10 +114,7 @@ fn selected_hashes(lock: &RvcLock, selectors: &[Selector]) -> BTreeSet<String> {
     hashes
 }
 
-fn ignored_persist_hashes(
-    lock: &RvcLock,
-    selectors: &[Selector],
-) -> HashSet<String> {
+fn ignored_persist_hashes(lock: &RvcLock, selectors: &[Selector]) -> HashSet<String> {
     let mut ignored = HashSet::new();
 
     for (step_name, step_lock) in &lock.steps {
@@ -138,7 +135,6 @@ fn ignored_persist_hashes(
 
     ignored
 }
-
 
 /// Build an S3 Bucket client from config + CLI overrides.
 async fn create_remote(
@@ -342,8 +338,8 @@ pub async fn run_push(
     let cache_dir = base_dir.join(".rvc").join("cache");
     let ref_map = build_display_map(&lock, &selectors, &cache_dir);
 
-    let cache_files =
-        resolve_cache_files(&hashes, &cache_dir).with_context(|| "Failed to resolve cache files")?;
+    let cache_files = resolve_cache_files(&hashes, &cache_dir)
+        .with_context(|| "Failed to resolve cache files")?;
 
     if verbose {
         println!(
@@ -479,7 +475,8 @@ pub async fn run_push(
 
             let size = content.len() as u64;
             let manifest_count = manifest_file_count(&cache_rel, &content);
-            let display_size = manifest_total_size(&cache_rel, &content, &cache_root).unwrap_or(size);
+            let display_size =
+                manifest_total_size(&cache_rel, &content, &cache_root).unwrap_or(size);
 
             let response = bucket
                 .put_object(&key, &content)
@@ -634,7 +631,11 @@ pub async fn run_pull(
             let key = s3_key(&remote.prefix, &rel);
             let size_text = size_hint_for(&rel, &ref_map)
                 .map(format_size)
-                .or_else(|| std::fs::metadata(&cache_dir.join(&rel)).ok().map(|m| format_size(m.len())))
+                .or_else(|| {
+                    std::fs::metadata(&cache_dir.join(&rel))
+                        .ok()
+                        .map(|m| format_size(m.len()))
+                })
                 .unwrap_or_else(|| "?".to_string());
             let stats = format!("({})", size_text);
             let s3_uri = format!("s3://{}/{}", remote.bucket_name, key);
@@ -769,8 +770,7 @@ pub struct CacheStatusOutput {
     pub artifacts: Vec<CacheArtifactStatus>,
 }
 
-#[derive(Debug, Serialize)]
-#[derive(Clone)]
+#[derive(Debug, Serialize, Clone)]
 pub struct CacheArtifactStatus {
     pub path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -819,10 +819,7 @@ pub fn run_cache_status(
     let mut rows: HashMap<(String, String), CacheArtifactStatus> = HashMap::new();
 
     for (step_name, step_lock) in &lock.steps {
-        for (kind, files) in [
-            ("output", &step_lock.outputs),
-            ("input", &step_lock.inputs),
-        ] {
+        for (kind, files) in [("output", &step_lock.outputs), ("input", &step_lock.inputs)] {
             for (name, file_lock) in files {
                 let matched = selectors.is_empty()
                     || selectors
@@ -838,19 +835,19 @@ pub fn run_cache_status(
                 // Use canonical state checking
                 let is_cached = is_artifact_cached(&cache_dir, &file_lock.hash);
                 let is_pushed = is_artifact_pushed(&cache_dir, &file_lock.hash);
-                
+
                 let cache_rel = cache_rel_for_hash(&cache_dir, &file_lock.hash);
                 let cache_path = if is_cached {
                     cache_rel.as_ref().map(|rel| format!(".rvc/cache/{}", rel))
                 } else {
                     None
                 };
-                
+
                 let manifest = cache_rel
                     .as_ref()
                     .map(|rel| rel.ends_with(".manifest"))
                     .unwrap_or(false);
-                
+
                 let manifest_files = if manifest {
                     cache_rel.as_ref().and_then(|rel| {
                         let manifest_path = cache_dir.join(rel);
@@ -919,29 +916,34 @@ pub fn run_cache_status(
         let mut expanded = Vec::new();
         for artifact in artifacts {
             expanded.push(artifact.clone());
-            
+
             if artifact.manifest && artifact.cache.is_some() {
-                let cache_rel = artifact.cache.as_ref().unwrap().strip_prefix(".rvc/cache/").unwrap_or("");
+                let cache_rel = artifact
+                    .cache
+                    .as_ref()
+                    .unwrap()
+                    .strip_prefix(".rvc/cache/")
+                    .unwrap_or("");
                 let manifest_path = cache_dir.join(cache_rel);
-                
+
                 if let Ok(content) = std::fs::read(&manifest_path) {
                     if let Some(members) = manifest_members(cache_rel, &content) {
                         let base_path = std::path::Path::new(&artifact.path);
-                        
+
                         for (member_rel_path, member_hash) in members {
                             let member_path = base_path.join(&member_rel_path);
                             let member_cache_rel = cache_rel_file(&member_hash);
-                            
+
                             // Use canonical state checking for each member
                             let member_cached = is_file_cached(&cache_dir, &member_hash);
                             let member_pushed = is_file_pushed(&cache_dir, &member_hash);
-                            
+
                             let member_cache = if member_cached {
                                 Some(format!(".rvc/cache/{}", member_cache_rel))
                             } else {
                                 None
                             };
-                            
+
                             let member_remote = if member_pushed && remote.is_some() {
                                 remote.as_ref().map(|(bucket, prefix)| {
                                     format!("s3://{}/{}", bucket, s3_key(prefix, &member_cache_rel))
@@ -949,10 +951,10 @@ pub fn run_cache_status(
                             } else {
                                 None
                             };
-                            
+
                             // Members inherit roles from parent manifest
                             let member_roles = artifact.roles.clone();
-                            
+
                             expanded.push(CacheArtifactStatus {
                                 path: member_path.to_string_lossy().to_string(),
                                 cache: member_cache,
@@ -1014,7 +1016,7 @@ pub fn run_cache_status(
             } else {
                 a.remote.is_some()
             };
-            
+
             if is_pushed {
                 format!("{}", "⏺".green())
             } else {
@@ -1189,8 +1191,8 @@ fn walk_cache_files(cache_dir: &Path) -> Result<Vec<String>> {
 }
 
 fn walk_cache_files_rec(base: &Path, dir: &Path, out: &mut Vec<String>) -> Result<()> {
-    for entry in std::fs::read_dir(dir)
-        .map_err(|e| anyhow::anyhow!("read_dir {}: {}", dir.display(), e))?
+    for entry in
+        std::fs::read_dir(dir).map_err(|e| anyhow::anyhow!("read_dir {}: {}", dir.display(), e))?
     {
         let entry = entry.map_err(|e| anyhow::anyhow!("read_dir entry error: {}", e))?;
         let path = entry.path();
@@ -1254,8 +1256,7 @@ async fn probe_and_download(
         let manifest_rel = cache_rel_manifest(hash);
 
         // Skip if already cached (unless --force)
-        if !force
-            && (cache_dir.join(&file_rel).exists() || cache_dir.join(&manifest_rel).exists())
+        if !force && (cache_dir.join(&file_rel).exists() || cache_dir.join(&manifest_rel).exists())
         {
             if verbose {
                 println!("  {} {} (in cache)", "skip".dimmed(), file_rel);
@@ -1490,25 +1491,19 @@ fn build_display_map(lock: &RvcLock, selectors: &[Selector], cache_dir: &Path) -
 
     let steps: Vec<(&String, &crate::lock::StepLock)> = lock.steps.iter().collect();
 
-    let mut add_entry = |hash: &str,
-                         path: String,
-                         role: String,
-                         top_level: bool,
-                         size_hint: Option<u64>| {
-        let entry = map.entry(hash.to_string()).or_default();
-        entry.paths.push(path);
-        entry.roles.push(role);
-        entry.top_level |= top_level;
-        if let Some(s) = size_hint {
-            entry.size_hints.push(s);
-        }
-    };
+    let mut add_entry =
+        |hash: &str, path: String, role: String, top_level: bool, size_hint: Option<u64>| {
+            let entry = map.entry(hash.to_string()).or_default();
+            entry.paths.push(path);
+            entry.roles.push(role);
+            entry.top_level |= top_level;
+            if let Some(s) = size_hint {
+                entry.size_hints.push(s);
+            }
+        };
 
     for (step_name, step_lock) in steps {
-        for (kind, files) in [
-            ("output", &step_lock.outputs),
-            ("input", &step_lock.inputs),
-        ] {
+        for (kind, files) in [("output", &step_lock.outputs), ("input", &step_lock.inputs)] {
             for (name, file_lock) in files {
                 let matched = selectors.is_empty()
                     || selectors
@@ -1538,9 +1533,10 @@ fn build_display_map(lock: &RvcLock, selectors: &[Selector], cache_dir: &Path) -
                                 continue;
                             }
                             let nested = join_rel_path(&file_lock.path, rel);
-                            let sub_size = std::fs::metadata(cache_dir.join(cache_rel_file(sub_hash)))
-                                .ok()
-                                .map(|m| m.len());
+                            let sub_size =
+                                std::fs::metadata(cache_dir.join(cache_rel_file(sub_hash)))
+                                    .ok()
+                                    .map(|m| m.len());
                             add_entry(sub_hash, nested, role.clone(), false, sub_size);
                         }
                     }
@@ -1577,16 +1573,12 @@ fn hash_from_cache_rel(cache_rel: &str) -> String {
 
 fn role_labels(cache_rel: &str, refs: &DisplayMap) -> Vec<String> {
     let hash = hash_from_cache_rel(cache_rel);
-    refs.get(&hash)
-        .map(|e| e.roles.clone())
-        .unwrap_or_default()
+    refs.get(&hash).map(|e| e.roles.clone()).unwrap_or_default()
 }
 
 fn path_labels(cache_rel: &str, refs: &DisplayMap) -> Vec<String> {
     let hash = hash_from_cache_rel(cache_rel);
-    refs.get(&hash)
-        .map(|e| e.paths.clone())
-        .unwrap_or_default()
+    refs.get(&hash).map(|e| e.paths.clone()).unwrap_or_default()
 }
 
 fn roles_text(cache_rel: &str, refs: &DisplayMap) -> String {
@@ -1610,7 +1602,8 @@ fn is_top_level(cache_rel: &str, refs: &DisplayMap) -> bool {
 
 fn size_hint_for(cache_rel: &str, refs: &DisplayMap) -> Option<u64> {
     let hash = hash_from_cache_rel(cache_rel);
-    refs.get(&hash).and_then(|e| e.size_hints.iter().max().copied())
+    refs.get(&hash)
+        .and_then(|e| e.size_hints.iter().max().copied())
 }
 
 fn manifest_hashes(cache_rel: &str, content: &[u8]) -> Option<Vec<String>> {
@@ -1671,20 +1664,22 @@ fn is_file_pushed(cache_dir: &Path, hash: &str) -> bool {
 fn is_manifest_cached(cache_dir: &Path, hash: &str) -> bool {
     let manifest_rel = cache_rel_manifest(hash);
     let manifest_path = cache_dir.join(&manifest_rel);
-    
+
     if !manifest_path.exists() {
         return false;
     }
-    
+
     let Ok(content) = std::fs::read(&manifest_path) else {
         return false;
     };
-    
+
     let Some(members) = manifest_members(&manifest_rel, &content) else {
         return false;
     };
-    
-    members.iter().all(|(_, member_hash)| is_file_cached(cache_dir, member_hash))
+
+    members
+        .iter()
+        .all(|(_, member_hash)| is_file_cached(cache_dir, member_hash))
 }
 
 /// Check if a manifest artifact is fully pushed (manifest etag + all member etags).
@@ -1692,20 +1687,22 @@ fn is_manifest_pushed(cache_dir: &Path, hash: &str) -> bool {
     let manifest_rel = cache_rel_manifest(hash);
     let manifest_path = cache_dir.join(&manifest_rel);
     let manifest_etag = cache_dir.join(format!("{}.etag", manifest_rel));
-    
+
     if !manifest_etag.exists() {
         return false;
     }
-    
+
     let Ok(content) = std::fs::read(&manifest_path) else {
         return false;
     };
-    
+
     let Some(members) = manifest_members(&manifest_rel, &content) else {
         return false;
     };
-    
-    members.iter().all(|(_, member_hash)| is_file_pushed(cache_dir, member_hash))
+
+    members
+        .iter()
+        .all(|(_, member_hash)| is_file_pushed(cache_dir, member_hash))
 }
 
 /// Get missing member hashes for a manifest (for pull operations).
@@ -1713,15 +1710,15 @@ fn is_manifest_pushed(cache_dir: &Path, hash: &str) -> bool {
 fn get_manifest_missing_members(cache_dir: &Path, hash: &str) -> Vec<String> {
     let manifest_rel = cache_rel_manifest(hash);
     let manifest_path = cache_dir.join(&manifest_rel);
-    
+
     let Ok(content) = std::fs::read(&manifest_path) else {
         return Vec::new();
     };
-    
+
     let Some(members) = manifest_members(&manifest_rel, &content) else {
         return Vec::new();
     };
-    
+
     members
         .into_iter()
         .filter_map(|(_, member_hash)| {
@@ -1739,15 +1736,15 @@ fn get_manifest_missing_members(cache_dir: &Path, hash: &str) -> Vec<String> {
 fn get_manifest_unpushed_members(cache_dir: &Path, hash: &str) -> Vec<String> {
     let manifest_rel = cache_rel_manifest(hash);
     let manifest_path = cache_dir.join(&manifest_rel);
-    
+
     let Ok(content) = std::fs::read(&manifest_path) else {
         return Vec::new();
     };
-    
+
     let Some(members) = manifest_members(&manifest_rel, &content) else {
         return Vec::new();
     };
-    
+
     members
         .into_iter()
         .filter_map(|(_, member_hash)| {
@@ -1828,7 +1825,11 @@ fn print_transfer_item(
     }
 }
 
-fn selected_restore_preview(lock: &RvcLock, base_dir: &Path, selectors: &[Selector]) -> Vec<String> {
+fn selected_restore_preview(
+    lock: &RvcLock,
+    base_dir: &Path,
+    selectors: &[Selector],
+) -> Vec<String> {
     let mut out = Vec::new();
     for (step_name, step_lock) in &lock.steps {
         let wdir = step_lock
@@ -1848,7 +1849,10 @@ fn selected_restore_preview(lock: &RvcLock, base_dir: &Path, selectors: &[Select
             if matched {
                 let target = wdir.join(&file_lock.path);
                 if !target.exists() {
-                    out.push(format!("{}:output.{} → {}", step_name, name, file_lock.path));
+                    out.push(format!(
+                        "{}:output.{} → {}",
+                        step_name, name, file_lock.path
+                    ));
                 }
             }
         }
@@ -1899,7 +1903,10 @@ fn restore_selected_from_cache(
                 continue;
             }
             remote::restore_hash_to_path(base_dir, &file_lock.hash, &target)?;
-            restored.push(format!("{}:output.{} → {}", step_name, name, file_lock.path));
+            restored.push(format!(
+                "{}:output.{} → {}",
+                step_name, name, file_lock.path
+            ));
         }
 
         for (name, file_lock) in &step_lock.inputs {

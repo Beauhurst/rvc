@@ -869,4 +869,3 @@ fn num_cpus() -> usize {
         .map(|p| p.get())
         .unwrap_or(4)
 }
-

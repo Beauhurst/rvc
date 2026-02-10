@@ -67,17 +67,13 @@ pub enum Commands {
 
     /// Output the pipeline DAG
     Dag {
-        /// Output format
-        #[arg(long, value_enum, default_value = "mermaid")]
-        format: DagFormat,
+        /// Output plain text DAG (default output is Mermaid)
+        #[arg(long)]
+        plain: bool,
 
         /// Direction of the flowchart
         #[arg(long, value_enum, default_value = "top-down")]
         direction: DagDirection,
-
-        /// Output to file instead of stdout
-        #[arg(short, long)]
-        output: Option<String>,
     },
 
     /// Generate Vega-Lite plots from metrics (diff vs HEAD by default)
@@ -212,13 +208,6 @@ pub enum CacheCommands {
         #[arg(long)]
         ignore_branches: bool,
     },
-}
-
-#[derive(ValueEnum, Clone, Debug, Default)]
-pub enum DagFormat {
-    #[default]
-    Mermaid,
-    Ascii,
 }
 
 #[derive(ValueEnum, Clone, Debug, Default)]

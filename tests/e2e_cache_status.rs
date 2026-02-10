@@ -17,7 +17,9 @@ fn validate_schema(json_str: &str) {
     let instance: serde_json::Value = serde_json::from_str(json_str).unwrap();
     let validation = compiled.validate(&instance);
     if let Err(errors) = validation {
-        let msgs: Vec<String> = errors.map(|e| format!("{} at {}", e, e.instance_path)).collect();
+        let msgs: Vec<String> = errors
+            .map(|e| format!("{} at {}", e, e.instance_path))
+            .collect();
         panic!("Schema validation failed:\n  {}", msgs.join("\n  "));
     }
 }
@@ -100,8 +102,11 @@ fn e2e_cache_status_pushed_false_then_true() {
             for sub_hash in content.lines().filter_map(|l| l.split('\t').nth(1)) {
                 let rel = format!("{}/{}", &sub_hash[..2], sub_hash);
                 let uri = format!("s3://bucket/prefix/cache/{}", rel);
-                std::fs::write(cache_root.join(format!("{}.etag", rel)), format!("{}\tetag", uri))
-                    .unwrap();
+                std::fs::write(
+                    cache_root.join(format!("{}.etag", rel)),
+                    format!("{}\tetag", uri),
+                )
+                .unwrap();
             }
         } else if cache_root.join(&file_rel).exists() {
             let s3_uri = format!("s3://bucket/prefix/cache/{}", file_rel);
@@ -213,7 +218,11 @@ steps:
     assert!(ok, "cache status json failed:\n{out}");
     let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
     let artifacts = parsed["artifacts"].as_array().unwrap();
-    assert_eq!(artifacts.len(), 4, "JSON should have 4 entries (1 manifest + 3 members)");
+    assert_eq!(
+        artifacts.len(),
+        4,
+        "JSON should have 4 entries (1 manifest + 3 members)"
+    );
 
     // Check manifest entry
     let manifest = &artifacts[0];

@@ -52,11 +52,7 @@ pub async fn run(cli: Cli) -> Result<()> {
             .await?;
         }
         Commands::Cache { command } => match command {
-            CacheCommands::Push {
-                steps,
-                jobs,
-                force,
-            } => {
+            CacheCommands::Push { steps, jobs, force } => {
                 let jobs = jobs.unwrap_or_else(|| {
                     std::thread::available_parallelism()
                         .map(|p| p.get())
@@ -74,11 +70,7 @@ pub async fn run(cli: Cli) -> Result<()> {
                 )
                 .await?;
             }
-            CacheCommands::Pull {
-                steps,
-                jobs,
-                force,
-            } => {
+            CacheCommands::Pull { steps, jobs, force } => {
                 let jobs = jobs.unwrap_or_else(|| {
                     std::thread::available_parallelism()
                         .map(|p| p.get())
@@ -96,22 +88,11 @@ pub async fn run(cli: Cli) -> Result<()> {
                 )
                 .await?;
             }
-            CacheCommands::Status {
-                steps,
-                json,
-                yaml,
-            } => {
+            CacheCommands::Status { steps, json, yaml } => {
                 if json && yaml {
                     return Err(anyhow::anyhow!("Choose only one of --json or --yaml"));
                 }
-                remote::run_cache_status(
-                    &cli.file,
-                    &lock_path,
-                    &base_dir,
-                    &steps,
-                    json,
-                    yaml,
-                )?;
+                remote::run_cache_status(&cli.file, &lock_path, &base_dir, &steps, json, yaml)?;
             }
             CacheCommands::Clean {
                 ignore_tags,
@@ -128,12 +109,8 @@ pub async fn run(cli: Cli) -> Result<()> {
                 )?;
             }
         },
-        Commands::Dag {
-            format,
-            direction,
-            output,
-        } => {
-            dag::run_dag(&cli.file, format, direction.into(), output)?;
+        Commands::Dag { plain, direction } => {
+            dag::run_dag(&cli.file, &base_dir, plain, direction.into())?;
         }
         Commands::Plots {
             steps,
@@ -141,14 +118,7 @@ pub async fn run(cli: Cli) -> Result<()> {
             no_open,
             no_diff,
         } => {
-            plots::run_plots(
-                &cli.file,
-                &base_dir,
-                &steps,
-                &refs,
-                no_open,
-                no_diff,
-            )?;
+            plots::run_plots(&cli.file, &base_dir, &steps, &refs, no_open, no_diff)?;
         }
         Commands::Metrics {
             steps,

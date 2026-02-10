@@ -43,8 +43,14 @@ fn e2e_cache_clean_dry_run_and_delete_etag() {
 
     let (ok, out) = run_rvc(root, &["--dry-run", "cache", "clean"]);
     assert!(ok, "cache clean dry-run failed:\n{out}");
-    assert!(out.contains("would delete"), "expected dry-run summary:\n{out}");
-    assert!(out.contains("remaining"), "summary should include remaining size:\n{out}");
+    assert!(
+        out.contains("would delete"),
+        "expected dry-run summary:\n{out}"
+    );
+    assert!(
+        out.contains("remaining"),
+        "summary should include remaining size:\n{out}"
+    );
     assert!(
         !out.contains(stale_rel),
         "non-verbose clean should not list entries:\n{out}"
@@ -53,7 +59,10 @@ fn e2e_cache_clean_dry_run_and_delete_etag() {
 
     let (ok, out) = run_rvc(root, &["--dry-run", "--verbose", "cache", "clean"]);
     assert!(ok, "cache clean dry-run verbose failed:\n{out}");
-    assert!(out.contains("refs:"), "verbose should include refs header:\n{out}");
+    assert!(
+        out.contains("refs:"),
+        "verbose should include refs header:\n{out}"
+    );
     assert!(
         out.contains("  - (working tree)"),
         "verbose should include working tree ref:\n{out}"
@@ -107,7 +116,10 @@ fn e2e_cache_clean_keeps_current_lock_even_when_ignoring_refs() {
         .join(format!("{}/{}", &hash[..2], hash));
     assert!(obj.exists());
 
-    let (ok, out) = run_rvc(root, &["cache", "clean", "--ignore-tags", "--ignore-branches"]);
+    let (ok, out) = run_rvc(
+        root,
+        &["cache", "clean", "--ignore-tags", "--ignore-branches"],
+    );
     assert!(ok, "cache clean failed:\n{out}");
     assert!(obj.exists(), "current lock object must never be deleted");
 }
@@ -164,9 +176,9 @@ fn e2e_cache_clean_ignore_branches_allows_removal_of_branch_only_hashes() {
     // Ensure current lock different from feature
     setup_basic(root, "main-2");
 
-    let feature_obj = root
-        .join(".rvc/cache")
-        .join(format!("{}/{}", &feature_hash[..2], feature_hash));
+    let feature_obj =
+        root.join(".rvc/cache")
+            .join(format!("{}/{}", &feature_hash[..2], feature_hash));
     assert!(feature_obj.exists());
 
     // With branch scanning enabled, feature hash should be kept

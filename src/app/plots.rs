@@ -53,13 +53,10 @@ pub(super) fn run_plots(
 
     let plots_dir = base_dir.join("plots");
     let html_path = plots_dir.join("index.html");
-    let output_dir = html_path
-        .parent()
-        .unwrap_or(Path::new("."))
-        .to_path_buf();
+    let output_dir = html_path.parent().unwrap_or(Path::new(".")).to_path_buf();
 
     let project_name = derive_project_name(base_dir);
-    let mermaid_dag = build_mermaid_dag(&config);
+    let mermaid_dag = build_mermaid_dag(&config, base_dir);
 
     let html = plots::render_html(&charts, &project_name, mermaid_dag.as_deref(), None);
     std::fs::create_dir_all(&output_dir)
@@ -219,9 +216,10 @@ pub(crate) fn start_live_plots(
     let html_path = dir.join("index.html");
     let js_path = dir.join(DATA_JS_FILENAME);
 
-    let charts = build_diff_charts_ignore_errors(&config, base_dir, &config_abs, filter_steps, &live_refs);
+    let charts =
+        build_diff_charts_ignore_errors(&config, base_dir, &config_abs, filter_steps, &live_refs);
     let project_name = derive_project_name(base_dir);
-    let mermaid_dag = build_mermaid_dag(&config);
+    let mermaid_dag = build_mermaid_dag(&config, base_dir);
 
     let html = plots::render_html(
         &charts,
@@ -230,7 +228,10 @@ pub(crate) fn start_live_plots(
         Some(DATA_JS_FILENAME),
     );
     atomic_write(&html_path, &html)?;
-    atomic_write(&js_path, &plots::render_data_js(&charts, 1, None))?;
+    atomic_write(
+        &js_path,
+        &plots::render_data_js(&charts, 1, None, mermaid_dag.as_deref()),
+    )?;
 
     open_in_browser(&html_path)?;
 
@@ -327,7 +328,8 @@ fn do_live_update(
     let config =
         RvcConfig::load(Path::new(config_path)).with_context(|| "Failed to reload config")?;
     let charts = build_diff_charts_ignore_errors(&config, base_dir, config_abs, filter_steps, refs);
-    let data_js = plots::render_data_js(&charts, version, status);
+    let mermaid_dag = build_mermaid_dag(&config, base_dir);
+    let data_js = plots::render_data_js(&charts, version, status, mermaid_dag.as_deref());
     atomic_write(js_path, &data_js)?;
     Ok(())
 }
@@ -361,8 +363,7 @@ fn build_diff_charts_ignore_errors(
 
 fn atomic_write(path: &Path, content: &str) -> Result<()> {
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, content)
-        .with_context(|| format!("Failed to write {}", tmp.display()))?;
+    std::fs::write(&tmp, content).with_context(|| format!("Failed to write {}", tmp.display()))?;
     std::fs::rename(&tmp, path)
         .with_context(|| format!("Failed to rename to {}", path.display()))?;
     Ok(())
@@ -406,9 +407,18 @@ fn derive_project_name(base_dir: &Path) -> String {
         .to_string()
 }
 
-fn build_mermaid_dag(config: &RvcConfig) -> Option<String> {
+fn build_mermaid_dag(config: &RvcConfig, base_dir: &Path) -> Option<String> {
     let dag = Dag::build(config).ok()?;
-    let mermaid_md = dag.to_mermaid(crate::mermaid::Direction::TopDown);
+    let statuses = shared::compute_step_statuses(config, base_dir).ok();
+
+    let mermaid_md = if let Some(statuses) = statuses {
+        let status_map: std::collections::HashMap<String, crate::step::StepStatus> =
+            statuses.into_iter().collect();
+        dag.to_mermaid_with_status(crate::mermaid::Direction::TopDown, &status_map)
+    } else {
+        dag.to_mermaid(crate::mermaid::Direction::TopDown)
+    };
+
     let inner = mermaid_md
         .strip_prefix("```mermaid\n")
         .unwrap_or(&mermaid_md);

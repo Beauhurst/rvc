@@ -102,7 +102,7 @@ steps:
 }
 
 #[test]
-fn e2e_dag_writes_output_file_and_honors_direction_flag() {
+fn e2e_dag_honors_direction_flag() {
     let td = TempDir::new().expect("temp dir");
     let root = td.path();
 
@@ -123,20 +123,14 @@ steps:
 
     write_file(root, "rvc.yaml", yaml);
 
-    let (ok, out) = run_rvc(
-        root,
-        &["dag", "--direction", "left-right", "--output", "graph.md"],
-    );
-    assert!(ok, "dag --output failed:\n{out}");
-    assert!(out.contains("Wrote DAG to"), "{out}");
-
-    let graph = fs::read_to_string(root.join("graph.md")).expect("read graph file");
+    let (ok, out) = run_rvc(root, &["dag", "--direction", "left-right"]);
+    assert!(ok, "dag failed:\n{out}");
     assert!(
-        graph.contains("flowchart LR"),
-        "direction should be LR:\n{graph}"
+        out.contains("flowchart LR"),
+        "direction should be LR:\n{out}"
     );
-    assert!(graph.contains("a"));
-    assert!(graph.contains("b"));
+    assert!(out.contains("a"));
+    assert!(out.contains("b"));
 }
 
 #[test]
@@ -193,7 +187,7 @@ steps:
 }
 
 #[test]
-fn e2e_dag_ascii_prints_levels_and_edges() {
+fn e2e_dag_plain_prints_levels_and_edges() {
     let td = TempDir::new().expect("temp dir");
     let root = td.path();
 
@@ -228,20 +222,62 @@ steps:
 
     write_file(root, "rvc.yaml", yaml);
 
-    let (ok, out) = run_rvc(root, &["dag", "--format", "ascii"]);
-    assert!(ok, "dag --format ascii failed:\n{out}");
+    let (ok, out) = run_rvc(root, &["dag", "--plain"]);
+    assert!(ok, "dag --plain failed:\n{out}");
 
     assert!(out.contains("DAG (topological levels)"), "{out}");
-    assert!(out.contains("[0] prepare"), "{out}");
-    assert!(out.contains("[1] train"), "{out}");
+    assert!(out.contains("prepare"), "{out}");
+    assert!(out.contains("train"), "{out}");
+    assert!(out.contains("eval"), "{out}");
+    assert!(out.contains("report"), "{out}");
     assert!(
-        out.contains("[2] eval, report") || out.contains("[2] report, eval"),
-        "{out}"
+        out.contains("○"),
+        "expected circle status markers in plain DAG:\n{out}"
     );
     assert!(out.contains("Edges"), "{out}");
     assert!(out.contains("prepare -> train"), "{out}");
     assert!(out.contains("train") && out.contains("-> eval"), "{out}");
     assert!(out.contains("train") && out.contains("-> report"), "{out}");
+}
+
+#[test]
+fn e2e_dag_mermaid_includes_status_styles() {
+    let td = TempDir::new().expect("temp dir");
+    let root = td.path();
+
+    let yaml = r#"
+steps:
+  prep:
+    cmd: |
+      mkdir -p out
+      echo prep > "$PREP"
+    outputs:
+      PREP: out/prep.txt
+
+  train:
+    cmd: |
+      mkdir -p out
+      cat "$PREP_IN" > "$MODEL"
+    inputs:
+      PREP_IN: out/prep.txt
+    outputs:
+      MODEL: out/model.txt
+"#;
+
+    write_file(root, "rvc.yaml", yaml);
+
+    let (ok, run_out) = run_rvc(root, &["run"]);
+    assert!(ok, "initial run failed:\n{run_out}");
+
+    // Make train stale while prep stays up to date.
+    std::fs::write(root.join("out/model.txt"), "changed\n").expect("touch model");
+
+    let (ok, dag_out) = run_rvc(root, &["dag"]);
+    assert!(ok, "dag failed:\n{dag_out}");
+    assert!(
+        dag_out.contains("fill:#e8f5e9") && dag_out.contains("fill:#ffebee"),
+        "expected both green and red status styles:\n{dag_out}"
+    );
 }
 
 #[test]

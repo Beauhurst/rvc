@@ -1,8 +1,13 @@
 //! Shared helpers for CLI orchestration modules (metrics, plots).
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use indexmap::IndexMap;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+
+use crate::dag::Dag;
+use crate::step::StepStatus;
+use crate::{Executor, RvcLock};
 
 fn git_ref_exists(base_dir: &Path, name: &str) -> bool {
     if let Ok(repo) = git2::Repository::discover(base_dir) {
@@ -35,6 +40,36 @@ use crate::RvcConfig;
 
 /// Metrics grouped by step name → metric name → content.
 pub(super) type MetricsMap = IndexMap<String, IndexMap<String, MetricContent>>;
+
+/// Compute step statuses using the same execution status pipeline as `rvc status`.
+pub(super) fn compute_step_statuses(
+    config: &RvcConfig,
+    base_dir: &Path,
+) -> Result<Vec<(String, StepStatus)>> {
+    let algorithm = config.algorithm();
+    let lock_path = base_dir.join("rvc.lock");
+    let lock = RvcLock::load(&lock_path).with_context(|| "Failed to load rvc.lock")?;
+    let dag = Dag::build(config).with_context(|| "Failed to build DAG")?;
+
+    let executor = Executor::new(
+        dag,
+        lock,
+        base_dir,
+        algorithm,
+        false,
+        false,
+        false,
+        HashSet::new(),
+        false,
+        None,
+        false,
+    )
+    .with_context(|| "Failed to initialize executor")?;
+
+    executor
+        .check_status()
+        .with_context(|| "Failed to compute step status")
+}
 
 /// Resolve base and target refs from CLI arguments.
 ///

@@ -6,10 +6,14 @@ use tempfile::TempDir;
 /// Extract the initialSections JSON from the HTML output and parse it.
 fn extract_sections(html: &str) -> Vec<serde_json::Value> {
     let marker = "var initialSections = ";
-    let start = html.find(marker).expect("initialSections not found in HTML")
+    let start = html
+        .find(marker)
+        .expect("initialSections not found in HTML")
         + marker.len();
     let rest = &html[start..];
-    let end = rest.find(";\n").expect("no semicolon after initialSections");
+    let end = rest
+        .find(";\n")
+        .expect("no semicolon after initialSections");
     let json_str = &rest[..end];
     serde_json::from_str(json_str).expect("initialSections is not valid JSON")
 }
@@ -37,8 +41,7 @@ fn extract_specs(sections: &[serde_json::Value]) -> Vec<serde_json::Value> {
 /// encoding fields. This catches broken templates and empty data.
 fn validate_spec(spec: &serde_json::Value, label: &str) {
     assert!(
-        spec.get("$schema").is_some()
-            || spec.get("facet").is_some(),  // faceted specs have $schema at top level
+        spec.get("$schema").is_some() || spec.get("facet").is_some(), // faceted specs have $schema at top level
         "{}: missing $schema",
         label
     );
@@ -91,10 +94,7 @@ steps:
     );
 
     let output_path = root.join("plots/index.html");
-    let (ok, out) = run_rvc(
-        root,
-        &["-d", "rvc.yaml", "plots", "--no-open"],
-    );
+    let (ok, out) = run_rvc(root, &["-d", "rvc.yaml", "plots", "--no-open"]);
     assert!(ok, "rvc plots failed:\n{out}");
 
     let html = std::fs::read_to_string(&output_path).unwrap();
@@ -102,10 +102,17 @@ steps:
     // Structural validation
     let sections = extract_sections(&html);
     assert!(!sections.is_empty(), "Should have at least one section");
-    assert_eq!(sections[0]["step"], "train", "First section should be train step");
+    assert_eq!(
+        sections[0]["step"], "train",
+        "First section should be train step"
+    );
 
     let specs = extract_specs(&sections);
-    assert!(specs.len() >= 2, "Should have charts for loss and acc: got {}", specs.len());
+    assert!(
+        specs.len() >= 2,
+        "Should have charts for loss and acc: got {}",
+        specs.len()
+    );
     for (i, spec) in specs.iter().enumerate() {
         validate_spec(spec, &format!("timeseries spec {}", i));
         // Each spec should have data points from both HEAD and working
@@ -115,7 +122,11 @@ steps:
             .filter_map(|v| v.get("ref").and_then(|r| r.as_str()))
             .collect();
         assert!(refs.contains("HEAD"), "spec {} should have HEAD data", i);
-        assert!(refs.contains("working"), "spec {} should have working data", i);
+        assert!(
+            refs.contains("working"),
+            "spec {} should have working data",
+            i
+        );
         assert!(
             spec.pointer("/layer/1/encoding/tooltip").is_some(),
             "timeseries spec {} should include cross-ref tooltip encoding",
@@ -130,13 +141,22 @@ steps:
             .map(|s| s.is_array() && !s.as_array().unwrap().is_empty())
             .unwrap_or(false)
     });
-    assert!(has_summary, "Last timeseries chart should have a summary table");
+    assert!(
+        has_summary,
+        "Last timeseries chart should have a summary table"
+    );
 
     // Summary data should include the same rows as metrics plain/markdown output.
     assert!(html.contains("points"), "Summary should show point count");
-    assert!(!html.contains("(latest)"), "Plot summary should not add extra latest rows");
+    assert!(
+        !html.contains("(latest)"),
+        "Plot summary should not add extra latest rows"
+    );
     assert!(html.contains("mermaid"), "Should include mermaid DAG");
-    assert!(html.contains("#666666"), "Base ref should use dark neutral color");
+    assert!(
+        html.contains("#666666"),
+        "Base ref should use dark neutral color"
+    );
     assert!(
         !html.contains("train:TRAIN_LOG"),
         "Chart titles should not include step prefix"
@@ -176,19 +196,24 @@ steps:
     assert!(ok, "rvc run failed:\n{out}");
     commit_all(root, "initial");
 
-    write_file(root, "out/metrics.json", r#"{"accuracy": 0.95, "loss": 0.05, "f1": 0.90}"#);
+    write_file(
+        root,
+        "out/metrics.json",
+        r#"{"accuracy": 0.95, "loss": 0.05, "f1": 0.90}"#,
+    );
 
     let output_path = root.join("plots/index.html");
-    let (ok, out) = run_rvc(
-        root,
-        &["-d", "rvc.yaml", "plots", "--no-open"],
-    );
+    let (ok, out) = run_rvc(root, &["-d", "rvc.yaml", "plots", "--no-open"]);
     assert!(ok, "rvc plots failed:\n{out}");
 
     let html = std::fs::read_to_string(&output_path).unwrap();
     let sections = extract_sections(&html);
     let specs = extract_specs(&sections);
-    assert_eq!(specs.len(), 1, "Flat metrics should render as one concatenated grid chart");
+    assert_eq!(
+        specs.len(),
+        1,
+        "Flat metrics should render as one concatenated grid chart"
+    );
 
     let spec = &specs[0];
     assert_eq!(
@@ -209,9 +234,11 @@ steps:
         .iter()
         .filter_map(|p| {
             let t = p.get("title")?;
-            t.as_str()
-                .map(|s| s.to_string())
-                .or_else(|| t.get("text").and_then(|v| v.as_str()).map(|s| s.to_string()))
+            t.as_str().map(|s| s.to_string()).or_else(|| {
+                t.get("text")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            })
         })
         .collect();
     assert!(panel_titles.contains("accuracy"));
@@ -219,7 +246,9 @@ steps:
     assert!(panel_titles.contains("f1"));
 
     // Per-panel height should scale with row count (2 refs here).
-    assert!(panels.iter().all(|p| p.get("height").and_then(|h| h.as_u64()) == Some(84)));
+    assert!(panels
+        .iter()
+        .all(|p| p.get("height").and_then(|h| h.as_u64()) == Some(84)));
 
     let has_delta_label = panels.iter().any(|p| {
         p.pointer("/data/values")
@@ -259,13 +288,14 @@ steps:
     assert!(ok, "rvc run failed:\n{out}");
     commit_all(root, "initial");
 
-    write_file(root, "out/hist.csv", "bin,count\nyoung,120\nmiddle,350\nsenior,50\n");
+    write_file(
+        root,
+        "out/hist.csv",
+        "bin,count\nyoung,120\nmiddle,350\nsenior,50\n",
+    );
 
     let output_path = root.join("plots/index.html");
-    let (ok, out) = run_rvc(
-        root,
-        &["-d", "rvc.yaml", "plots", "--no-open"],
-    );
+    let (ok, out) = run_rvc(root, &["-d", "rvc.yaml", "plots", "--no-open"]);
     assert!(ok, "rvc plots failed:\n{out}");
 
     let html = std::fs::read_to_string(&output_path).unwrap();
@@ -283,7 +313,9 @@ steps:
         "Histogram rows should use fixed base width"
     );
     assert_eq!(
-        rows[0].pointer("/layer/0/mark/type").and_then(|v| v.as_str()),
+        rows[0]
+            .pointer("/layer/0/mark/type")
+            .and_then(|v| v.as_str()),
         Some("bar")
     );
     assert_eq!(
@@ -294,7 +326,9 @@ steps:
         "Histogram x tick labels should not be angled"
     );
     assert_eq!(
-        rows[0].pointer("/layer/0/mark/binSpacing").and_then(|v| v.as_u64()),
+        rows[0]
+            .pointer("/layer/0/mark/binSpacing")
+            .and_then(|v| v.as_u64()),
         Some(1),
         "Histogram bars should have a tiny gap"
     );
@@ -348,18 +382,22 @@ steps:
     assert!(ok, "rvc run failed:\n{out}");
 
     let output_path = root.join("plots/index.html");
-    let (ok, out) = run_rvc(
-        root,
-        &["-d", "rvc.yaml", "plots", "--no-open", "--no-diff"],
-    );
+    let (ok, out) = run_rvc(root, &["-d", "rvc.yaml", "plots", "--no-open", "--no-diff"]);
     assert!(ok, "rvc plots failed:\n{out}");
 
     let html = std::fs::read_to_string(&output_path).unwrap();
     // Title should NOT be the generic placeholder
-    assert!(!html.contains("<title>{{PAGE_TITLE}}</title>"), "Template placeholder should be replaced");
+    assert!(
+        !html.contains("<title>{{PAGE_TITLE}}</title>"),
+        "Template placeholder should be replaced"
+    );
     // The <h1> should contain the directory name
     let dir_name = root.file_name().unwrap().to_str().unwrap();
-    assert!(html.contains(dir_name), "Page should contain directory name: {}", dir_name);
+    assert!(
+        html.contains(dir_name),
+        "Page should contain directory name: {}",
+        dir_name
+    );
 }
 
 #[test]
@@ -397,6 +435,14 @@ steps:
         js.contains(r#"RVC_STATUS = "done""#),
         "JS should signal done status; got:\n{}",
         &js[..js.len().min(500)]
+    );
+    assert!(
+        js.contains("RVC_MERMAID_DAG"),
+        "live JS should include a Mermaid DAG payload"
+    );
+    assert!(
+        js.contains("fill:#e8f5e9") || js.contains("fill:#ffebee"),
+        "live Mermaid DAG should include status colour styles"
     );
 }
 
@@ -448,10 +494,7 @@ steps:
     assert!(ok, "rvc run failed:\n{out}");
 
     let output_path = root.join("plots/index.html");
-    let (ok, out) = run_rvc(
-        root,
-        &["-d", "rvc.yaml", "plots", "--no-diff", "--no-open"],
-    );
+    let (ok, out) = run_rvc(root, &["-d", "rvc.yaml", "plots", "--no-diff", "--no-open"]);
     assert!(ok, "rvc plots failed:\n{out}");
 
     let html = std::fs::read_to_string(&output_path).unwrap();
@@ -525,12 +568,7 @@ steps:
     assert!(ok, "rvc run failed:\n{out}");
 
     let output_dir = root.join("plots");
-    let (ok, out) = run_rvc(
-        root,
-        &[
-            "-d", "rvc.yaml", "plots", "--no-diff", "--no-open"
-        ],
-    );
+    let (ok, out) = run_rvc(root, &["-d", "rvc.yaml", "plots", "--no-diff", "--no-open"]);
     assert!(ok, "rvc plots failed:\n{out}");
 
     // Spec files should exist in specs/ subdirectory
@@ -539,7 +577,12 @@ steps:
     let spec_files: Vec<_> = std::fs::read_dir(&specs_dir)
         .unwrap()
         .filter_map(|e| e.ok())
-        .filter(|e| e.path().extension().map(|ext| ext == "json").unwrap_or(false))
+        .filter(|e| {
+            e.path()
+                .extension()
+                .map(|ext| ext == "json")
+                .unwrap_or(false)
+        })
         .collect();
     assert!(
         !spec_files.is_empty(),
@@ -585,12 +628,7 @@ steps:
     assert!(ok, "rvc run failed:\n{out}");
 
     let output_dir = root.join("plots");
-    let (ok, out) = run_rvc(
-        root,
-        &[
-            "-d", "rvc.yaml", "plots", "--no-diff", "--no-open"
-        ],
-    );
+    let (ok, out) = run_rvc(root, &["-d", "rvc.yaml", "plots", "--no-diff", "--no-open"]);
     assert!(ok, "rvc plots failed:\n{out}");
 
     let specs_dir = output_dir.join("specs");
@@ -687,18 +725,19 @@ steps:
 
     let out_dir = root.join("plots");
 
-    let (ok, out) = run_rvc(
-        root,
-        &[
-            "-d", "rvc.yaml", "plots", "--no-diff", "--no-open"
-        ],
-    );
+    let (ok, out) = run_rvc(root, &["-d", "rvc.yaml", "plots", "--no-diff", "--no-open"]);
     assert!(ok, "rvc plots failed:\n{out}");
 
     let html_path = out_dir.join("index.html");
-    assert!(html_path.exists(), "index.html should be written inside output dir");
+    assert!(
+        html_path.exists(),
+        "index.html should be written inside output dir"
+    );
     let html = std::fs::read_to_string(&html_path).unwrap();
-    assert!(html.contains("vegaEmbed"), "Output should be plots HTML, not DAG-only content");
+    assert!(
+        html.contains("vegaEmbed"),
+        "Output should be plots HTML, not DAG-only content"
+    );
 }
 
 #[test]
@@ -728,13 +767,19 @@ steps:
 
     // --live --force should still complete without crashing
     let (ok, out) = run_rvc(root, &["-d", "rvc.yaml", "run", "--live", "--force"]);
-    assert!(ok, "rvc run --live should not crash on malformed metrics:\n{out}");
+    assert!(
+        ok,
+        "rvc run --live should not crash on malformed metrics:\n{out}"
+    );
 
     let plots_dir = root.join("plots");
     let js_path = plots_dir.join("data.js");
     assert!(js_path.exists(), "JS data file should exist");
     let js = std::fs::read_to_string(&js_path).unwrap();
-    assert!(js.contains("RVC_SECTIONS"), "JS should have sections even after malformed input");
+    assert!(
+        js.contains("RVC_SECTIONS"),
+        "JS should have sections even after malformed input"
+    );
     assert!(
         js.contains(r#"RVC_STATUS = "done""#),
         "Should signal done despite earlier malformed metrics"
@@ -776,7 +821,18 @@ steps:
     let output_path = root.join("plots/index.html");
     let (ok, out) = run_rvc(
         root,
-        &["-d", "rvc.yaml", "plots", "--no-open", "--ref", "v1", "--ref", "v2", "--ref", "working"],
+        &[
+            "-d",
+            "rvc.yaml",
+            "plots",
+            "--no-open",
+            "--ref",
+            "v1",
+            "--ref",
+            "v2",
+            "--ref",
+            "working",
+        ],
     );
     assert!(ok, "rvc plots with 3 refs failed:\n{out}");
 
@@ -788,7 +844,11 @@ steps:
     // The flat chart data should have entries for all 3 refs
     let spec = &specs[0];
     let panels = spec.pointer("/concat").and_then(|v| v.as_array()).unwrap();
-    let values = panels[0].pointer("/data/values").unwrap().as_array().unwrap();
+    let values = panels[0]
+        .pointer("/data/values")
+        .unwrap()
+        .as_array()
+        .unwrap();
     let refs: std::collections::HashSet<&str> = values
         .iter()
         .filter_map(|v| v.get("ref").and_then(|r| r.as_str()))

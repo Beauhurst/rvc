@@ -674,12 +674,12 @@ RVC infers the dependency graph from step inputs and outputs. If step A produces
 `rvc dag` supports two output formats:
 
 - `mermaid` (default)
-- `ascii` (terminal-friendly topological levels + edge list)
+- `plain` (terminal-friendly topological levels + edge list)
 
-Mermaid output:
+Mermaid output (default):
 
 ```sh
-rvc dag --format mermaid
+rvc dag
 ```
 
 ```mermaid
@@ -697,19 +697,19 @@ flowchart TD
     train --> evaluate
 ```
 
-ASCII output:
+Plain output:
 
 ```sh
-rvc dag --format ascii
+rvc dag --plain
 ```
 
 ```text
 DAG (topological levels)
 
-[0] download
-[1] analyze, split
-[2] train
-[3] evaluate
+[0] ○ download
+[1] ○ analyze, ○ split
+[2] ○ train
+[3] ○ evaluate
 
 Edges
 download -> analyze
@@ -744,13 +744,15 @@ flowchart TD
 Options:
 
 ```sh
-rvc dag --format ascii           # plain-text levels + edges for terminal viewing
-rvc dag --format mermaid         # Mermaid flowchart output (default)
+rvc dag                          # Mermaid flowchart output (default)
+rvc dag --plain                  # plain-text levels + edges for terminal viewing
 rvc dag --direction left-right   # Mermaid layout direction (also: bottom-up, right-left)
-rvc dag -o pipeline.md           # write to file instead of stdout
+rvc dag > pipeline.md            # write to file via shell redirection
 ```
 
 Frozen steps render as hexagons with ❄, always-changed steps as circles with ↻ in Mermaid output.
+
+In plain output, `⏺` means up to date (green), `○` means needs running (red), and `·` means unknown (yellow).
 
 ---
 

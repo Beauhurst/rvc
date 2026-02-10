@@ -60,25 +60,25 @@ steps:
     outputs:
       MODEL:
         path: models/survival_net.pt
-        hash: b1adbb5b292359c4c2f03f95c934f68a2c6c59c8e5c98427a810b6d5afc48124aa995df75362b8de9f86069c06177f0e434da3796cd88dc7b0e55693e65a15c0
-        size: 73361
+        hash: d84db0ae5a245ec39fa30e0d3596435d6b7a313e5c2cb6d61fe1a0b02e220bdeb7fa70b430bbccb37ffb17612554aa8f7fa49a26773df5ba5933ca43a4d68b27
+        size: 21905
       PREPROCESS:
         path: models/preprocess.json
-        hash: 773a1592a5b718b263c817d16c04fe0639d7ce5d36e2a06add93043fcbaacf941082855c5670d3ab65359962ba250930d0366f0f22ea30459d43ba6dd42983b4
-        size: 738
+        hash: 98f7eaf22874ca9f30b1db6afaddbff4619d12d70eb681a642052f41b5c9109e8aa68ddbdaca496b324358eca3f6eb08d37dbfd11d289e38f59d05c0d844251f
+        size: 737
     params:
       EPOCHS: '20'
       LEARNING_RATE: '0.001'
-      HIDDEN_SIZE: '128'
+      HIDDEN_SIZE: '64'
       BATCH_SIZE: '16'
     metrics:
       TRAINING_LOG:
         path: out/training_log.json
-        hash: a939ab83c0d69d1d8da22103c8a4778ed563d13c5568867687fb63bb788ecc73d4e914ecaa37af02f8925cfda5b7f2ce84a1567acaaf5a6e37d1b9ae309afbe4
-        size: 2887
+        hash: 6afe0aa49b4a4d322d0255d7fb677ed7aa2610da89819844ea5e71b11d71abc0bd85e25de43d3f0453c3c09b9813cc014646ea3043e42b36d9056ee9666b7c95
+        size: 2889
       FINAL_METRICS:
         path: out/train_metrics.json
-        hash: eadb82a5de08748c658899b58261a003f97eef1089c419cf2d63f4a88368a1d03b3dab64e7c49bf0858f056a6363943eb5b5feb379ad729a6c4bf4ba1d130331
+        hash: d89a0cb7659e1a134046e2dcb1291daf0c758c751e4cd94602e820a970d8741ddebc3da0eed4f301c7f872daa5cea8394a070216ad70e1855c687b5089dc0841
         size: 161
   split:
     cmd: uv run split.py
@@ -113,12 +113,12 @@ steps:
         size: 13274
       MODEL:
         path: models/survival_net.pt
-        hash: b1adbb5b292359c4c2f03f95c934f68a2c6c59c8e5c98427a810b6d5afc48124aa995df75362b8de9f86069c06177f0e434da3796cd88dc7b0e55693e65a15c0
-        size: 73361
+        hash: d84db0ae5a245ec39fa30e0d3596435d6b7a313e5c2cb6d61fe1a0b02e220bdeb7fa70b430bbccb37ffb17612554aa8f7fa49a26773df5ba5933ca43a4d68b27
+        size: 21905
       PREPROCESS:
         path: models/preprocess.json
-        hash: 773a1592a5b718b263c817d16c04fe0639d7ce5d36e2a06add93043fcbaacf941082855c5670d3ab65359962ba250930d0366f0f22ea30459d43ba6dd42983b4
-        size: 738
+        hash: 98f7eaf22874ca9f30b1db6afaddbff4619d12d70eb681a642052f41b5c9109e8aa68ddbdaca496b324358eca3f6eb08d37dbfd11d289e38f59d05c0d844251f
+        size: 737
     deps:
       evaluate.py:
         path: evaluate.py
@@ -127,5 +127,5 @@ steps:
     metrics:
       EVAL_METRICS:
         path: out/eval_metrics.json
-        hash: fa315aa0ab905c02da7a6c99403afa1decfbbeea8c089d940d6567bd6a2f6894fadd65b803f0c80060909352d3bd346b21985fd145e197dfa19e4897e807de13
+        hash: 438b7fa8e8213a7a6646543ebbeb8955864e9152b1cc1d68a569e7fee448779b30e071e2523c9dde7a7437efdbd3d2ba3e2121a1ab286cf8b244f8cc0a662117
         size: 114

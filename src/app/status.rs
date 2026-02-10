@@ -1,13 +1,10 @@
-use crate::dag::Dag;
-use crate::remote::{
-    collect_step_hashes, has_etag, parse_s3_url, resolve_cache_files, s3_key,
-};
+use super::shared;
+use crate::remote::{collect_step_hashes, has_etag, parse_s3_url, resolve_cache_files, s3_key};
 use crate::step::StepStatus;
-use crate::{Executor, RvcConfig, RvcLock};
+use crate::{RvcConfig, RvcLock};
 use anyhow::{Context, Result};
 use colored::Colorize;
 use serde::Serialize;
-use std::collections::HashSet;
 use std::path::Path;
 
 /// Machine-readable status for a single step.
@@ -38,27 +35,9 @@ pub(super) fn run_status(
     let config = RvcConfig::load(Path::new(config_path))
         .with_context(|| format!("Failed to load {}", config_path))?;
 
-    let algorithm = config.algorithm();
     let lock = RvcLock::load(lock_path).with_context(|| "Failed to load rvc.lock")?;
 
-    let dag = Dag::build(&config).with_context(|| "Failed to build DAG")?;
-
-    let executor = Executor::new(
-        dag,
-        lock.clone(),
-        base_dir,
-        algorithm,
-        false,
-        false,
-        false,
-        HashSet::new(),
-        false,
-        None,
-        false,
-    )
-    .with_context(|| "Failed to initialize executor")?;
-
-    let mut statuses = executor.check_status()?;
+    let mut statuses = shared::compute_step_statuses(&config, base_dir)?;
 
     if !filter_steps.is_empty() {
         statuses.retain(|(name, _)| filter_steps.contains(name));
@@ -252,6 +231,12 @@ fn print_status(
             (format!("{}", "○".red()), format!("{}", text.red()))
         };
 
-        println!("{} {:width$} {}", marker, name, detail, width = max_name_len);
+        println!(
+            "{} {:width$} {}",
+            marker,
+            name,
+            detail,
+            width = max_name_len
+        );
     }
 }

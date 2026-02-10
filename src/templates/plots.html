@@ -26,6 +26,16 @@
       mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
     }
 
+    // renderDag is a global so live-mode polling can refresh Mermaid status colours.
+    function renderDag(code) {
+      if (!code || typeof mermaid === 'undefined') return;
+      var el = document.getElementById('dag-mermaid');
+      if (!el) return;
+      el.removeAttribute('data-processed');
+      el.textContent = code;
+      mermaid.run({ nodes: [el] }).catch(console.error);
+    }
+
     // Render a structured summary table (2D array: first row = headers, rest = data).
     function renderSummary(container, data) {
       if (!data || data.length === 0) return;

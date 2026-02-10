@@ -106,7 +106,11 @@ pub(super) async fn run_pipeline(
         match super::plots::start_live_plots(config_path, base_dir, &live_steps, live_refs) {
             Ok(handle) => Some(handle),
             Err(e) => {
-                eprintln!("{}: {} (continuing without live plots)", "Warning".yellow(), e);
+                eprintln!(
+                    "{}: {} (continuing without live plots)",
+                    "Warning".yellow(),
+                    e
+                );
                 None
             }
         }

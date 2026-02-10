@@ -57,12 +57,11 @@ pub fn resolve_cache_files(hashes: &BTreeSet<String>, cache_dir: &Path) -> Resul
             files.insert(CacheFile {
                 cache_rel: manifest_rel,
             });
-            let content = std::fs::read_to_string(&manifest_path).map_err(|e| {
-                RvcError::FileRead {
+            let content =
+                std::fs::read_to_string(&manifest_path).map_err(|e| RvcError::FileRead {
                     path: manifest_path.display().to_string(),
                     source: e,
-                }
-            })?;
+                })?;
             for line in content.lines() {
                 if let Some(file_hash) = line.split('\t').nth(1) {
                     sub_hashes.push(file_hash.to_string());
@@ -252,11 +251,10 @@ fn restore_single(hash: &str, target: &Path, cache_dir: &Path) -> Result<()> {
 
     let manifest_path = cache_dir.join(cache_rel_manifest(hash));
     if manifest_path.exists() {
-        let content =
-            std::fs::read_to_string(&manifest_path).map_err(|e| RvcError::FileRead {
-                path: manifest_path.display().to_string(),
-                source: e,
-            })?;
+        let content = std::fs::read_to_string(&manifest_path).map_err(|e| RvcError::FileRead {
+            path: manifest_path.display().to_string(),
+            source: e,
+        })?;
         restore_directory_from_manifest(target, &content, cache_dir)?;
     } else {
         let cached = cache_dir.join(cache_rel_file(hash));
@@ -358,7 +356,11 @@ mod tests {
         write_etag(cache_dir, cache_rel, s3_uri, etag).unwrap();
 
         assert!(has_etag(cache_dir, cache_rel, s3_uri));
-        assert!(!has_etag(cache_dir, cache_rel, "s3://other/cache/ab/abc123"));
+        assert!(!has_etag(
+            cache_dir,
+            cache_rel,
+            "s3://other/cache/ab/abc123"
+        ));
 
         let (uri, tag) = read_etag(cache_dir, cache_rel).unwrap();
         assert_eq!(uri, s3_uri);

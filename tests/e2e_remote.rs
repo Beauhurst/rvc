@@ -471,17 +471,26 @@ steps:
     assert!(ok, "dry-run push by kind failed:\n{out_kind}");
 
     // Name selector should be narrower
-    let (ok, out_name) = run_rvc(
-        root,
-        &["--dry-run", "cache", "push", "split.output.A_OUT"],
-    );
+    let (ok, out_name) = run_rvc(root, &["--dry-run", "cache", "push", "split.output.A_OUT"]);
     assert!(ok, "dry-run push by name failed:\n{out_name}");
 
-    let c_step = out_step.lines().filter(|l| l.contains("would push")).count();
-    let c_kind = out_kind.lines().filter(|l| l.contains("would push")).count();
-    let c_name = out_name.lines().filter(|l| l.contains("would push")).count();
+    let c_step = out_step
+        .lines()
+        .filter(|l| l.contains("would push"))
+        .count();
+    let c_kind = out_kind
+        .lines()
+        .filter(|l| l.contains("would push"))
+        .count();
+    let c_name = out_name
+        .lines()
+        .filter(|l| l.contains("would push"))
+        .count();
 
-    assert!(c_step >= c_kind && c_kind >= c_name, "selector narrowing failed");
+    assert!(
+        c_step >= c_kind && c_kind >= c_name,
+        "selector narrowing failed"
+    );
     assert_eq!(c_name, 1, "name selector should target one artifact");
 }
 
@@ -557,10 +566,19 @@ steps:
 
     let (ok, out_name) = run_rvc(
         root,
-        &["--dry-run", "cache", "pull", "--force", "split.output.A_OUT"],
+        &[
+            "--dry-run",
+            "cache",
+            "pull",
+            "--force",
+            "split.output.A_OUT",
+        ],
     );
     assert!(ok, "dry-run pull by name failed:\n{out_name}");
-    let c_name = out_name.lines().filter(|l| l.contains("would pull")).count();
+    let c_name = out_name
+        .lines()
+        .filter(|l| l.contains("would pull"))
+        .count();
     assert_eq!(c_name, 1);
 }
 

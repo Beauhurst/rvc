@@ -211,7 +211,9 @@ fn compact_timedelta_label(label: &str) -> String {
         .char_indices()
         .find(|(_, c)| c.is_ascii_alphabetic() || *c == 'µ')
         .map(|(i, _)| i);
-    let Some(i) = idx else { return label.to_string() };
+    let Some(i) = idx else {
+        return label.to_string();
+    };
 
     let (num, unit) = label.split_at(i);
     if let Ok(v) = num.parse::<f64>() {
@@ -247,11 +249,9 @@ fn sort_hist_bins(bins: &mut [String]) {
         head.parse::<f64>().ok()
     }
 
-    bins.sort_by(|a, b| {
-        match (bin_key(a), bin_key(b)) {
-            (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal),
-            _ => a.cmp(b),
-        }
+    bins.sort_by(|a, b| match (bin_key(a), bin_key(b)) {
+        (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal),
+        _ => a.cmp(b),
     });
 }
 
@@ -348,7 +348,8 @@ fn timeseries_charts(
                 };
             }
 
-            let mut tooltip_fields = vec![json!({ "field": "x", "type": "nominal", "title": "Δt" })];
+            let mut tooltip_fields =
+                vec![json!({ "field": "x", "type": "nominal", "title": "Δt" })];
             for ref_name in &ref_names {
                 tooltip_fields.push(json!({
                     "field": ref_name,
@@ -513,16 +514,15 @@ fn build_timeseries_summary(parsed_by_ref: &[(String, Option<ParsedMetric>)]) ->
         duration_text: "—".into(),
     });
 
-    let mut push_row = |label: &str,
-                        get_text: fn(&Meta) -> String,
-                        get_delta: fn(&Meta, &Meta) -> String| {
-        let mut row = vec![label.to_string(), get_text(&base)];
-        for m in metas.iter().skip(1) {
-            row.push(get_text(m));
-            row.push(get_delta(&base, m));
-        }
-        table.push(row);
-    };
+    let mut push_row =
+        |label: &str, get_text: fn(&Meta) -> String, get_delta: fn(&Meta, &Meta) -> String| {
+            let mut row = vec![label.to_string(), get_text(&base)];
+            for m in metas.iter().skip(1) {
+                row.push(get_text(m));
+                row.push(get_delta(&base, m));
+            }
+            table.push(row);
+        };
 
     push_row(
         "points",
@@ -905,7 +905,9 @@ pub fn render_html(
     live_js_filename: Option<&str>,
 ) -> String {
     let badge = match live_js_filename {
-        Some(_) => r#"<span class="bg-red-600 text-white text-xs font-semibold px-2 py-0.5 rounded-full animate-pulse" id="live-badge">● LIVE</span>"#,
+        Some(_) => {
+            r#"<span class="bg-red-600 text-white text-xs font-semibold px-2 py-0.5 rounded-full animate-pulse" id="live-badge">● LIVE</span>"#
+        }
         None => "",
     };
 
@@ -916,7 +918,7 @@ pub fn render_html(
 
     let dag_html = match mermaid_dag {
         Some(code) => format!(
-            r#"<div class="mb-8"><h2 class="font-light text-xl text-gray-500 mt-7 mb-3">Pipeline DAG</h2><div class="bg-white rounded-lg p-5 mb-4 shadow-sm overflow-hidden"><div class="flex justify-center"><pre class="mermaid inline-block">{}</pre></div></div></div>"#,
+            r#"<div class="mb-8"><h2 class="font-light text-xl text-gray-500 mt-7 mb-3">Pipeline DAG</h2><div class="bg-white rounded-lg p-5 mb-4 shadow-sm overflow-hidden"><div class="flex justify-center"><pre id="dag-mermaid" class="mermaid inline-block">{}</pre></div></div></div>"#,
             code
         ),
         None => String::new(),
@@ -937,16 +939,22 @@ pub fn render_data_js(
     charts: &[Chart],
     version: u64,
     status: Option<&str>,
+    mermaid_dag: Option<&str>,
 ) -> String {
     let status_js = match status {
         Some(s) => format!("window.RVC_STATUS = {:?};\n", s),
         None => String::new(),
     };
+    let dag_js = match mermaid_dag {
+        Some(code) => format!("window.RVC_MERMAID_DAG = {:?};\n", code),
+        None => String::new(),
+    };
 
     format!(
-        "window.RVC_VERSION = {};\nwindow.RVC_SECTIONS = {};\n{}",
+        "window.RVC_VERSION = {};\nwindow.RVC_SECTIONS = {};\n{}{}",
         version,
         sections_json(charts),
-        status_js
+        status_js,
+        dag_js
     )
 }

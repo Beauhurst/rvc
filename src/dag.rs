@@ -1,7 +1,7 @@
 use crate::config::RvcConfig;
 use crate::error::{Result, RvcError};
 use crate::mermaid::{Direction, Edge, FlowchartBuilder, Node, NodeShape};
-use crate::step::Step;
+use crate::step::{Step, StepStatus};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 #[derive(Debug)]
@@ -11,6 +11,10 @@ pub struct Dag {
     reverse_adjacency: HashMap<String, BTreeSet<String>>,
     /// All output paths produced by any step
     all_output_paths: HashSet<String>,
+}
+
+fn safe_node_id(name: &str) -> String {
+    name.replace('-', "_").replace('.', "_")
 }
 
 impl Dag {
@@ -281,13 +285,36 @@ impl Dag {
 
     /// Generate a plain-text representation of the DAG using topological levels
     /// and an explicit edge list.
-    pub fn to_ascii(&self) -> String {
+    pub fn to_plain(&self) -> String {
+        self.to_plain_internal(None)
+    }
+
+    /// Generate a plain DAG with per-step status markers.
+    ///
+    /// - `⏺` means the step is up to date (or otherwise does not need running)
+    /// - `○` means the step needs running
+    /// - `·` means status is unknown/unavailable
+    pub fn to_plain_with_status(&self, statuses: &HashMap<String, StepStatus>) -> String {
+        self.to_plain_internal(Some(statuses))
+    }
+
+    fn to_plain_internal(&self, statuses: Option<&HashMap<String, StepStatus>>) -> String {
         let mut out = String::new();
         out.push_str("DAG (topological levels)\n\n");
 
         let levels = self.topological_levels();
         for (idx, level) in levels.iter().enumerate() {
-            let mut names: Vec<&str> = level.iter().map(|s| s.name.as_str()).collect();
+            let mut names: Vec<String> = level
+                .iter()
+                .map(|s| {
+                    let marker = match statuses.and_then(|m| m.get(&s.name)) {
+                        Some(status) if status.needs_run() => "○",
+                        Some(_) => "⏺",
+                        None => "·",
+                    };
+                    format!("{} {}", marker, s.name)
+                })
+                .collect();
             names.sort_unstable();
             out.push_str(&format!("[{}] {}\n", idx, names.join(", ")));
         }
@@ -319,6 +346,26 @@ impl Dag {
 
     /// Generate a Mermaid flowchart representation of the DAG
     pub fn to_mermaid(&self, direction: Direction) -> String {
+        self.to_mermaid_internal(direction, None)
+    }
+
+    /// Generate a Mermaid flowchart with status colouring.
+    ///
+    /// Steps that do not need running are styled green; steps that need
+    /// running are styled red.
+    pub fn to_mermaid_with_status(
+        &self,
+        direction: Direction,
+        statuses: &HashMap<String, StepStatus>,
+    ) -> String {
+        self.to_mermaid_internal(direction, Some(statuses))
+    }
+
+    fn to_mermaid_internal(
+        &self,
+        direction: Direction,
+        statuses: Option<&HashMap<String, StepStatus>>,
+    ) -> String {
         let mut builder = FlowchartBuilder::new()
             .direction(direction)
             .title("Pipeline DAG");
@@ -341,46 +388,75 @@ impl Dag {
                 step.name.clone()
             };
 
-            // Create a safe ID by replacing invalid characters
-            let safe_id = step.name.replace('-', "_").replace('.', "_");
+            let safe_id = safe_node_id(&step.name);
             builder.add_node(Node::new(&safe_id, &label).with_shape(shape));
         }
 
         // Add edges for dependencies
         for step in &self.steps {
-            let to_id = step.name.replace('-', "_").replace('.', "_");
+            let to_id = safe_node_id(&step.name);
             if let Some(deps) = self.reverse_adjacency.get(&step.name) {
                 for dep in deps {
-                    let from_id = dep.replace('-', "_").replace('.', "_");
+                    let from_id = safe_node_id(dep);
                     builder.add_edge(Edge::new(&from_id, &to_id));
                 }
             }
         }
 
-        // Add styling for different node types
-        let mut frozen_nodes: Vec<String> = Vec::new();
-        let mut always_changed_nodes: Vec<String> = Vec::new();
+        if let Some(statuses) = statuses {
+            let mut up_to_date_nodes: Vec<String> = Vec::new();
+            let mut needs_run_nodes: Vec<String> = Vec::new();
 
-        for step in &self.steps {
-            let safe_id = step.name.replace('-', "_").replace('.', "_");
-            if step.config.frozen {
-                frozen_nodes.push(safe_id);
-            } else if step.config.always_changed {
-                always_changed_nodes.push(safe_id);
+            for step in &self.steps {
+                let safe_id = safe_node_id(&step.name);
+                match statuses.get(&step.name) {
+                    Some(status) if status.needs_run() => needs_run_nodes.push(safe_id),
+                    Some(_) => up_to_date_nodes.push(safe_id),
+                    None => {}
+                }
             }
-        }
 
-        if !frozen_nodes.is_empty() {
-            builder.add_style(format!(
-                "style {} fill:#e0f7fa,stroke:#00acc1",
-                frozen_nodes.join(",")
-            ));
-        }
-        if !always_changed_nodes.is_empty() {
-            builder.add_style(format!(
-                "style {} fill:#fff3e0,stroke:#ff9800",
-                always_changed_nodes.join(",")
-            ));
+            if !up_to_date_nodes.is_empty() {
+                builder.add_style(
+                    "classDef rvcUpToDate fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,color:#1b5e20;",
+                );
+                builder.add_style(format!("class {} rvcUpToDate;", up_to_date_nodes.join(",")));
+            }
+            if !needs_run_nodes.is_empty() {
+                builder.add_style(
+                    "classDef rvcNeedsRun fill:#ffebee,stroke:#c62828,stroke-width:2px,color:#b71c1c;",
+                );
+                builder.add_style(format!("class {} rvcNeedsRun;", needs_run_nodes.join(",")));
+            }
+        } else {
+            // Fallback styling when status data is not available.
+            let mut frozen_nodes: Vec<String> = Vec::new();
+            let mut always_changed_nodes: Vec<String> = Vec::new();
+
+            for step in &self.steps {
+                let safe_id = safe_node_id(&step.name);
+                if step.config.frozen {
+                    frozen_nodes.push(safe_id);
+                } else if step.config.always_changed {
+                    always_changed_nodes.push(safe_id);
+                }
+            }
+
+            if !frozen_nodes.is_empty() {
+                builder.add_style(
+                    "classDef rvcFrozen fill:#e0f7fa,stroke:#00acc1,stroke-width:2px,color:#004d40;",
+                );
+                builder.add_style(format!("class {} rvcFrozen;", frozen_nodes.join(",")));
+            }
+            if !always_changed_nodes.is_empty() {
+                builder.add_style(
+                    "classDef rvcAlwaysChanged fill:#fff3e0,stroke:#ff9800,stroke-width:2px,color:#e65100,stroke-dasharray:5 3;",
+                );
+                builder.add_style(format!(
+                    "class {} rvcAlwaysChanged;",
+                    always_changed_nodes.join(",")
+                ));
+            }
         }
 
         builder.build()

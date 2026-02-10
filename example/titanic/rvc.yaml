@@ -67,7 +67,7 @@ steps:
     params:
       EPOCHS: 20
       LEARNING_RATE: 0.001
-      HIDDEN_SIZE: 128
+      HIDDEN_SIZE: 64
       BATCH_SIZE: 16
     inputs:
       TRAIN: ${paths.data.TRAIN}
