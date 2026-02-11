@@ -1,12 +1,12 @@
 # RVC
 
-RVC is an experimental, vibe-coded reimagining of [DVC](https://dvc.org). DVC is excellent — this project exists to explore what a data pipeline tool might look like if rebuilt from scratch with different trade-offs.
+RVC is an experimental, vibe-coded reimagining of [DVC](https://dvc.org). DVC is excellent - this project exists to explore what a data pipeline tool might look like if rebuilt from scratch with different trade-offs.
 
 This is not production software. It is a playground for trying things out.
 
 ## Overview
 
-A pipeline is defined in a single `rvc.yaml` file. RVC resolves dependencies between steps, determines which steps are stale, caches outputs by content hash, and executes what needs running — in parallel where the dependency graph allows. Scripts receive all their paths and parameters as environment variables, requiring no awareness of RVC itself.
+A pipeline is defined in a single `rvc.yaml` file. RVC resolves dependencies between steps, determines which steps are stale, caches outputs by content hash, and executes what needs running - in parallel where the dependency graph allows. Scripts receive all their paths and parameters as environment variables, requiring no awareness of RVC itself.
 
 ```sh
 $ rvc status
@@ -29,12 +29,17 @@ analyze:STATS
 
 ## Design choices
 
-- **One YAML file** — no scattered `.dvc` files; the entire pipeline is defined in `rvc.yaml`
-- **Named I/O as env vars** — inputs, outputs, params, and metrics are exposed as `$TRAINING_DATA`, `$MODEL`, etc.
-- **Content-addressed caching** — outputs are stored by hash with reflinks (APFS/btrfs) where available, symlinks otherwise
-- **Rich metrics** — flat key-values, timeseries, and histograms; auto-detected from JSON/NDJSON/YAML/CSV; diffable across git refs
-- **Parallel execution** — independent steps run concurrently based on the DAG
-- **Written in Rust** — minimal overhead
+DVC had a great insight: managing ML workflows alongside git. Because git already tracks code, you can track data versions too - the lockfile acts as a signature for the state of the pipeline at any commit. RVC leans into that.
+
+**Experiments are branches.** DVC's experiment management system (`dvc exp`) is too complex for what I need. RVC assumes each experiment is a branch. You change code, data, or parameters in a branch, run the pipeline, and the lockfile + metrics get committed alongside everything else. Instead of focusing on tracking inputs, RVC focuses on being able to track and compare *metrics* across branches. It understands three metric shapes natively - flat key-values, timeseries, and histograms - and can diff and plot them in detail across any set of git refs.
+
+**Simpler step communication.** DVC's insight of tracking DAG dependencies via inputs and outputs is the right idea, but the stage description is too verbose and communication with steps is broken - you end up writing argument-parsing boilerplate in every script. RVC makes writing steps more comfortable: variables can be interpolated anywhere in the config, and inputs, outputs, params, metrics, and dependencies are all named and passed to steps as environment variables. Your Python script just reads `os.environ["MODEL"]`. You can use `pydantic-settings` or any other env-based config pattern with zero friction. All of this is language-agnostic.
+
+**CI and automation as first-class consumers.** DVC's idea of running pipelines in CI-like environments is great - it keeps a tight relationship between code versions and artifact versions, enables automatic retraining when data or libraries change, and keeps something that can get very complex relatively simple to manage. RVC takes this further: every command can produce machine-readable output (`--json`, `--yaml`). You can filter by step, by artifact kind, or by specific artifact name, and produce structured documents of pipeline state or performance that can be passed to other systems - experiment dashboards, deployment pipelines, monitoring, whatever.
+
+**Everything is in two files.** `rvc.yaml` for configuration, `rvc.lock` for resolved state. No `.rvc/config`, no Python params files, no `.dvc` files scattered around the repo.
+
+**Small CLI, edit config yourself.** `dvc exp` never worked for me. Editing pipelines through the CLI always felt cumbersome. In RVC you just edit `rvc.yaml` directly. The CLI has a handful of entry points (`run`, `status`, `dag`, `metrics`, `plots`, `cache`), and all structured output follows defined JSON schemas - so there is no need for a Python API or SDK.
 
 ## Table of Contents
 
@@ -114,9 +119,13 @@ model_path = os.environ["MODEL"]    # "models/model.pkl"
 epochs = os.environ["EPOCHS"]       # "100"
 ```
 
+Works with `pydantic-settings`, `argparse` defaults from env, or a plain `os.environ` call. Language-agnostic.
+
 ## Configuration
 
-Everything lives in `rvc.yaml`. Here is the Titanic example, which exercises most features — variables, multiple step types, persistent outputs, three metric shapes, and parameter passing:
+Everything lives in `rvc.yaml`. Runtime state lives in `rvc.lock`. You edit one YAML file directly - no stage-editing CLI commands, no `.rvc/config`, no external params files.
+
+Here is the Titanic example, which exercises most features - variables, multiple step types, persistent outputs, three metric shapes, and parameter passing:
 
 ```yaml
 settings:
@@ -234,17 +243,17 @@ Steps declare five kinds of artifacts, each with different behaviour:
 
 | Kind      | Hashed | Cached | Env var | Triggers re-run on change |
 | --------- | ------ | ------ | ------- | ------------------------- |
-| `deps`    | ✓      | —      | —       | ✓                         |
-| `params`  | —      | —      | ✓       | ✓                         |
+| `deps`    | ✓      | -      | -       | ✓                         |
+| `params`  | -      | -      | ✓       | ✓                         |
 | `inputs`  | ✓      | ✓      | ✓       | ✓                         |
 | `outputs` | ✓      | ✓      | ✓       | ✓                         |
-| `metrics` | ✓      | —      | ✓       | ✓                         |
+| `metrics` | ✓      | -      | ✓       | ✓                         |
 
-- **deps** — source files (scripts, configs). Hashed for change detection. Not cached, not exposed as env vars.
-- **params** — string values exposed as env vars. A change in value triggers a re-run. The value itself is stored in the lockfile.
-- **inputs** — data files the step reads. Hashed, cached, and exposed as env vars.
-- **outputs** — data files the step produces. Hashed, cached (unless `persist: true`), and exposed as env vars.
-- **metrics** — output files that RVC can parse and compare. Hashed and exposed as env vars, but not cached (they are typically small text files).
+- **deps** - source files (scripts, configs). Hashed for change detection. Not cached, not exposed as env vars.
+- **params** - string values exposed as env vars. A change in value triggers a re-run. The value itself is stored in the lockfile.
+- **inputs** - data files the step reads. Hashed, cached, and exposed as env vars.
+- **outputs** - data files the step produces. Hashed, cached (unless `persist: true`), and exposed as env vars.
+- **metrics** - output files that RVC can parse and compare. Hashed and exposed as env vars, but not cached (they are typically small text files).
 
 All five kinds trigger a re-run when they change. The distinction is in what else happens: deps are silent trackers, params carry values, inputs and outputs are cached, and metrics are additionally parseable for display and diffing.
 
@@ -279,6 +288,23 @@ rvc status train evaluate
 
 Changes propagate: if `analyze` is stale, downstream steps like `train` will show `○ upstream changed (analyze)`.
 
+Structured output:
+
+```sh
+$ rvc status --json
+{
+  "steps": {
+    "download": { "status": "up_to_date", "pushed": true },
+    "analyze": { "status": "up_to_date", "pushed": false },
+    "split": { "status": "not_up_to_date", "reason": "params changed (VAL_RATIO)" },
+    "train": { "status": "not_up_to_date", "reason": "upstream changed (split)" },
+    "evaluate": { "status": "up_to_date", "pushed": false }
+  }
+}
+```
+
+Also available as `--yaml`.
+
 ## Running the Pipeline
 
 `rvc run` executes all steps that need updating, in dependency order, with independent steps running in parallel:
@@ -311,11 +337,11 @@ rvc run -f                      # force re-run all steps regardless of status
 rvc run <target>                # run target and ensure upstream dependencies are up to date
 rvc run <target> --single       # run only target, skip dependency freshness checks
 rvc run <target> --force        # force target and all downstream dependents
-rvc run -n                      # dry run — show what would execute without running
+rvc run -n                      # dry run - show what would execute without running
 rvc run --no-parallel           # disable parallel execution (run steps one at a time)
 ```
 
-Dry run with verbose (`-n -v`) shows the full execution plan — commands, working directories, and the environment each step receives:
+Dry run with verbose (`-n -v`) shows the full execution plan - commands, working directories, and the environment each step receives:
 
 ```sh
 $ rvc run -n -f -v
@@ -373,7 +399,7 @@ Variable substitution is plain string replacement applied to: `cmd`, `wdir`, `de
 
 When a step completes successfully, RVC hashes its outputs and stores copies in `.rvc/cache/`, organised by hash prefix. The original files are then replaced with reflinks or symlinks pointing to the cache.
 
-On subsequent runs, if the inputs and deps haven't changed, the step is skipped — its outputs are already in the cache and linked into the working tree. If the step does need to re-run, existing outputs are backed up to the cache first (so you don't lose them if the new run fails), then removed before execution.
+On subsequent runs, if the inputs and deps haven't changed, the step is skipped - its outputs are already in the cache and linked into the working tree. If the step does need to re-run, existing outputs are backed up to the cache first (so you don't lose them if the new run fails), then removed before execution.
 
 **Reflinks vs symlinks**: On filesystems that support copy-on-write (APFS on macOS, btrfs and XFS on Linux), RVC uses reflinks. These are instant, use no extra disk space, and behave like regular files. On other filesystems, symlinks are used as a fallback.
 
@@ -398,12 +424,15 @@ Cache commands are **lock-driven**:
 - they use `persist: true` information stored in `rvc.lock`
 - persisted outputs are excluded from cache sync/restore
 
-Remote configuration is set **only** in `rvc.yaml`:
+Remote configuration is read from `rvc.yaml`, with AWS configuration used as fallback for region/endpoint resolution:
 
 ```yaml
 settings:
   remote: s3://my-bucket/project-prefix
+  region: eu-west-1
 ```
+
+`settings.region` and `settings.endpoint` are optional when AWS configuration already resolves them. For custom endpoints, set `settings.region` explicitly.
 
 There is no per-command remote override flag.
 
@@ -496,28 +525,31 @@ $ rvc cache status
 ○ metrics/train.json
 ```
 
-Structured output includes full artifact details:
+Structured output:
 
 ```sh
-rvc cache status --json          # JSON output
-rvc cache status --yaml          # YAML output
+$ rvc cache status --json
+[
+  {
+    "path": "data/clean.csv",
+    "cache": ".rvc/cache/9c/9c2e...",
+    "remote": "s3://my-bucket/prefix/9c/9c2e...",
+    "roles": ["prepare.output.CLEAN", "train.input.DATA"]
+  },
+  {
+    "path": "models/model.pkl",
+    "cache": ".rvc/cache/f1/f1b0...",
+    "roles": ["train.output.MODEL"]
+  },
+  {
+    "path": "out/report.txt",
+    "ignored": true,
+    "roles": ["analyze.output.REPORT"]
+  }
+]
 ```
 
-Structured output rules:
-
-- each artifact entry is evaluated independently for `cache` and `remote`
-- manifest entries are expanded with one extra entry per manifest member file
-- member roles inherit the parent manifest step-role references
-
-JSON/YAML fields:
-
-- `path` — artifact path
-- `cache` — local cache path when present
-- `remote` — S3 URL when pushed
-- `manifest` — true for manifest entries only
-- `manifest_files` — manifest member count (manifest entries only)
-- `ignored` — true for persisted outputs (only present when true)
-- `roles` — step role references (`step.input.NAME` / `step.output.NAME`)
+Also available as `--yaml`.
 
 ### `rvc cache clean`
 
@@ -598,21 +630,21 @@ Error: No artifacts match selector(s): nonexistent
 
 Common CI patterns:
 
-**Before pipeline execution** — pull only what's needed:
+**Before pipeline execution** - pull only what's needed:
 
 ```sh
 rvc cache pull
 rvc run
 ```
 
-**After successful run** — push new artifacts:
+**After successful run** - push new artifacts:
 
 ```sh
 rvc run
 rvc cache push
 ```
 
-**Selective cache** — for large pipelines, cache only expensive steps:
+**Selective cache** - for large pipelines, cache only expensive steps:
 
 ```sh
 rvc cache pull train
@@ -620,36 +652,58 @@ rvc run
 rvc cache push train evaluate
 ```
 
-**Cache validation** — check status before run:
+**Cache validation**:
 
 ```sh
 rvc cache status --json > cache-status.json
-# parse JSON to determine whether to skip run or pull first
 ```
 
 ## The Lockfile
 
-After each successful run, RVC writes `rvc.lock` — a YAML file that records step command, inputs/deps/outputs/metrics hashes, params, and output cache semantics such as `persist: true`.
-
-This lockfile is the source of truth for:
-
-- staleness checks (`rvc status`, `rvc run`)
-- cache sync/status behavior (`rvc cache push|pull|status`)
-
-That means cache commands do not need to re-read output persistence semantics from config history: they use what is recorded in the lock.
-
-Example output lock entry:
+After each successful run, RVC writes `rvc.lock` - a YAML file recording the state of each step: command, hashes, params, and output semantics.
 
 ```yaml
-outputs:
-  REPORT:
-    path: out/report.txt
-    hash: <...>
-    size: 108
-    persist: true
+version: '1.0'
+algorithm: blake2b
+steps:
+  train:
+    cmd: uv run train.py
+    deps:
+      train.py:
+        path: train.py
+        hash: 3a7f...
+        size: 1024
+    inputs:
+      TRAIN:
+        path: data/train.csv
+        hash: 9c2e...
+        size: 51200
+    outputs:
+      MODEL:
+        path: models/survival_net.pt
+        hash: f1b0...
+        size: 204800
+    params:
+      EPOCHS: '40'
+      LEARNING_RATE: '0.001'
+    metrics:
+      TRAINING_LOG:
+        path: out/training_log.json
+        hash: 7d3a...
+        size: 4096
+  analyze:
+    cmd: uv run analyze.py
+    outputs:
+      REPORT:
+        path: out/report.txt
+        hash: ab12...
+        size: 108
+        persist: true
 ```
 
-**Commit both `rvc.lock` and your metric files to git.** When diffing, RVC reads the lockfile from a git ref to discover which metrics exist and where they live, then reads the actual metric file contents from that same ref. If either is missing from git history, the diff will have nothing to compare against.
+`rvc status`, `rvc run`, and all `rvc cache` commands use the lockfile to determine what is stale, what to sync, and where metrics live.
+
+**Commit both `rvc.lock` and your metric files to git.** When diffing, RVC reads the lockfile from a git ref to find which metrics exist and where they live, then reads the metric file contents from that same ref. If either is missing from git history, the diff has nothing to compare against.
 
 ## Gitignore Management
 
@@ -669,7 +723,7 @@ Persistent outputs (`persist: true`) are not added to `.gitignore`, since the in
 
 ## The DAG
 
-RVC infers the dependency graph from step inputs and outputs. If step A produces `data/clean.csv` and step B declares it as an input (or dep), B depends on A. There is no need to declare dependencies between steps explicitly.
+RVC infers the dependency graph from step inputs and outputs. If step A produces `data/clean.csv` and step B declares it as an input (or dep), B depends on A. No need to declare dependencies between steps explicitly.
 
 `rvc dag` supports two output formats:
 
@@ -719,7 +773,7 @@ split    -> evaluate
 train    -> evaluate
 ```
 
-The Euro FX example shows a fan-out / fan-in pattern — three independent filter steps that converge on a summary:
+The Euro FX example shows a fan-out / fan-in pattern - three independent filter steps that converge on a summary:
 
 ```sh
 cd example/eurofx && rvc dag
@@ -758,7 +812,7 @@ In plain output, `⏺` means up to date (green), `○` means needs running (red)
 
 ## Metrics
 
-RVC parses metric files, understands their structure, and renders them. It recognises three shapes — flat, timeseries, and histogram — and auto-detects both the file format (JSON, NDJSON, YAML, CSV) and the metric shape from the content.
+RVC parses metric files, understands their structure, and renders them. It recognises three shapes - flat, timeseries, and histogram - and auto-detects both the file format (JSON, NDJSON, YAML, CSV) and the metric shape from the content.
 
 ### Flat Metrics
 
@@ -787,7 +841,7 @@ YAML key-value mappings and two-column CSV files (`metric,value`) are also recog
 
 ### Timeseries
 
-Sequences of timestamped data points. The expected use case is training logs — epoch-by-epoch loss and accuracy values streamed during model training.
+Sequences of timestamped data points. The expected use case is training logs - epoch-by-epoch loss and accuracy values streamed during model training.
 
 An NDJSON file (one JSON object per line) like this:
 
@@ -898,7 +952,7 @@ For histograms, it reduces to the selected value column while preserving bin lab
 
 ### Output Formats
 
-All metrics render in four formats. The data is assembled once internally; only serialisation differs.
+All metrics render in four formats:
 
 **Plain text** (default):
 
@@ -964,7 +1018,7 @@ Only one format flag can be used at a time; combining them (e.g. `--json --yaml`
 
 ## Diffing
 
-`rvc metrics --diff` compares metrics across git states. It reads metric files from git refs (using the lockfile and config from that ref to locate them), computes a format-neutral diff, and renders the result.
+`rvc metrics --diff` compares metrics across git refs. It reads metric files from each ref (using the lockfile from that ref to locate them), computes a diff, and renders the result.
 
 ### Auto-detection
 
@@ -1106,7 +1160,7 @@ $ rvc metrics --diff --ref HEAD~1 --ref HEAD evaluate:EVAL_METRICS --json
 }
 ```
 
-Markdown is useful for CI summaries and PR comments:
+**Markdown** (`--markdown`):
 
 ```sh
 $ rvc metrics --diff --ref HEAD~1 --ref HEAD evaluate:EVAL_METRICS --markdown
@@ -1196,7 +1250,7 @@ rvc -d projects/titanic/rvc.yaml metrics --diff --ref main
 
 ## Plots
 
-`rvc plots` generates an interactive HTML page with charts for all metrics in the pipeline. It renders directly in the browser using [Vega-Lite](https://vega.github.io/vega-lite/) — no server needed.
+`rvc plots` generates an interactive HTML page with charts for all metrics in the pipeline. It renders directly in the browser using [Vega-Lite](https://vega.github.io/vega-lite/) - no server needed.
 
 ### Chart types
 
@@ -1245,7 +1299,7 @@ When diffing, all refs appear as separate series in timeseries/histogram charts,
     train-LOG-acc.vl.json
 ```
 
-**Spec files** are standalone Vega-Lite specs with inline data — open them in the [Vega Editor](https://vega.github.io/editor/), embed in notebooks, or use in other tools.
+**Spec files** are standalone Vega-Lite specs with inline data - open them in the [Vega Editor](https://vega.github.io/editor/), embed in notebooks, or use in other tools.
 
 ### Live mode
 
@@ -1258,7 +1312,7 @@ rvc run --live train       # live charts filtered to train + its dependencies
 rvc run --live --ref main  # live comparison baseline/targets (same ref rules as plots/metrics)
 ```
 
-The page shows a pulsing **● LIVE** badge during execution, then switches to **✓ DONE** or **✗ FAILED** when the pipeline finishes. The browser polls a companion JS file for updates — no WebSocket server needed.
+The page shows a pulsing **● LIVE** badge during execution, then switches to **✓ DONE** or **✗ FAILED** when the pipeline finishes. The browser polls a companion JS file for updates - no WebSocket server needed.
 
 When targeting specific steps (`rvc run --live train`), live charts are automatically filtered to only the steps in scope (the target plus its dependency chain). This keeps the page focused on what's actually executing.
 
@@ -1266,10 +1320,10 @@ When targeting specific steps (`rvc run --live train`), live charts are automati
 
 The HTML page includes:
 
-- **Step sections** — charts grouped by pipeline step, ordered by execution (topological) order
-- **Pipeline DAG** — a Mermaid diagram of the dependency graph, rendered below the charts
+- **Step sections** - charts grouped by pipeline step, ordered by execution (topological) order
+- **Pipeline DAG** - a Mermaid diagram of the dependency graph, rendered below the charts
 
-Charts are generated with a fixed, shared Vega-Lite base width across chart types so exported SVGs are consistent, then scale responsively in the page. The page uses [Tailwind CSS](https://tailwindcss.com/) via CDN for styling and works from `file://` URLs — no server required.
+Charts are generated with a fixed, shared Vega-Lite base width across chart types so exported SVGs are consistent, then scale responsively in the page. The page uses [Tailwind CSS](https://tailwindcss.com/) via CDN for styling and works from `file://` URLs - no server required.
 
 ### Architecture
 
@@ -1277,9 +1331,9 @@ Rust handles **data assembly**: parsing metrics, computing deltas, aligning hist
 
 The browser handles **all rendering**: Vega-Lite renders charts, JS renders summary tables from structured data, Mermaid renders the DAG. No HTML is generated in Rust.
 
-Vega-Lite spec templates live in `src/templates/` as standalone `.vl.json` files (valid Vega-Lite with empty data). Rust parses them as JSON and fills in `data.values`, `title`, and axis titles — no string-based template substitution.
+Vega-Lite spec templates live in `src/templates/` as standalone `.vl.json` files (valid Vega-Lite with empty data). Rust parses them as JSON and fills in `data.values`, `title`, and axis titles - no string-based template substitution.
 
-Metric loading, ref resolution, and step filtering are shared between `rvc metrics` and `rvc plots` via `app/shared.rs` — the same code paths serve both commands.
+Metric loading, ref resolution, and step filtering are shared between `rvc metrics` and `rvc plots` via `app/shared.rs` - the same code paths serve both commands.
 
 ---
 
@@ -1301,7 +1355,7 @@ report:STATS
 
 ### `example/titanic/`
 
-Download the Titanic dataset, analyse survival rates, split train/val, train a neural network, evaluate. Exercises all three metric shapes — flat statistics, a timeseries training log, and survival-by-age histograms. Requires Python with `uv`.
+Download the Titanic dataset, analyse survival rates, split train/val, train a neural network, evaluate. Exercises all three metric shapes - flat statistics, a timeseries training log, and survival-by-age histograms. Requires Python with `uv`.
 
 ```sh
 cd example/titanic && rvc run && rvc metrics
@@ -1331,28 +1385,28 @@ These are global and can be combined with any subcommand.
 
 ## TODO
 
-Possible directions. This is a playground — these are ideas, not commitments.
+Possible directions. This is a playground - these are ideas, not commitments.
 
 ### Near-term
 
-- [ ] **Metric thresholds** — declare assertions like `accuracy > 0.9` in `rvc.yaml`. Fail the run if metrics regress past a threshold.
-- [ ] **Terminal sparklines** — ASCII charts for timeseries metrics directly in the terminal.
-- [ ] **Step-level timing** — record execution duration in the lockfile. Surface trends across runs.
+- [ ] **Metric thresholds** - declare assertions like `accuracy > 0.9` in `rvc.yaml`. Fail the run if metrics regress past a threshold.
+- [ ] **Terminal sparklines** - ASCII charts for timeseries metrics directly in the terminal.
+- [ ] **Step-level timing** - record execution duration in the lockfile. Surface trends across runs.
 
 ### Medium-term
 
-- [ ] **Parameterised sweeps** — `rvc run --sweep LEARNING_RATE=0.001,0.01,0.1` to fan out a step across parameter values and collect metrics from each.
-- [ ] **`rvc bisect`** — binary search across commits for the point where a metric regressed, similar to `git bisect` but driven by pipeline metrics.
-- [ ] **CI reporting** — a `rvc report` command that produces a self-contained markdown summary for PR comments: diff against the base branch, show what changed.
-- [ ] **Partial restarts** — if step 3 of 5 fails, resume from step 3 without re-validating earlier steps.
-- [ ] **Config validation** — a `rvc check` command to validate `rvc.yaml` without running anything: catch typos, missing deps, and circular references.
+- [ ] **Parameterised sweeps** - `rvc run --sweep LEARNING_RATE=0.001,0.01,0.1` to fan out a step across parameter values and collect metrics from each.
+- [ ] **`rvc bisect`** - binary search across commits for the point where a metric regressed, similar to `git bisect` but driven by pipeline metrics.
+- [ ] **CI reporting** - a `rvc report` command that produces a self-contained markdown summary for PR comments: diff against the base branch, show what changed.
+- [ ] **Partial restarts** - if step 3 of 5 fails, resume from step 3 without re-validating earlier steps.
+- [ ] **Config validation** - a `rvc check` command to validate `rvc.yaml` without running anything: catch typos, missing deps, and circular references.
 
 ### Exploratory
 
-- [ ] **Notebook integration** — metric collection from Jupyter notebooks, possibly via a lightweight Python package that writes NDJSON.
-- [ ] **Distributed execution** — run steps on remote machines or clusters.
-- [ ] **Plugin system** — custom step executors (Docker, Slurm, etc.) without hard-coding them into RVC.
-- [ ] **Metric annotations** — attach notes to specific runs ("tried larger batch size", "new augmentation") that appear in diff output.
+- [ ] **Notebook integration** - metric collection from Jupyter notebooks, possibly via a lightweight Python package that writes NDJSON.
+- [ ] **Distributed execution** - run steps on remote machines or clusters.
+- [ ] **Plugin system** - custom step executors (Docker, Slurm, etc.) without hard-coding them into RVC.
+- [ ] **Metric annotations** - attach notes to specific runs ("tried larger batch size", "new augmentation") that appear in diff output.
 
 ### Out of scope
 
@@ -1364,7 +1418,7 @@ Possible directions. This is a playground — these are ideas, not commitments.
 
 ## Inspired By
 
-[DVC](https://dvc.org) — the tool that solved these problems first. For production use, DVC is the right choice.
+[DVC](https://dvc.org) - the tool that solved these problems first. For production use, DVC is the right choice.
 
 ## License
 
