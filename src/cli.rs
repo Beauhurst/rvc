@@ -46,7 +46,7 @@ pub enum Commands {
 
         /// Git refs to compare in live plots (base, then targets).
         /// Only used with --live.
-        #[arg(long = "ref", value_name = "REF")]
+        #[arg(long = "ref", value_name = "REF", requires = "live")]
         refs: Vec<String>,
     },
 

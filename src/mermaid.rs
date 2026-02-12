@@ -131,7 +131,7 @@ impl FlowchartBuilder {
         writeln!(output, "flowchart {}", self.direction.as_str()).unwrap();
 
         if let Some(title) = &self.title {
-            writeln!(output, "    accTitle: {}", title).unwrap();
+            writeln!(output, "    accTitle: {title}").unwrap();
         }
 
         for node in &self.nodes {
@@ -143,7 +143,7 @@ impl FlowchartBuilder {
         }
 
         for style in &self.styles {
-            writeln!(output, "    {}", style).unwrap();
+            writeln!(output, "    {style}").unwrap();
         }
 
         writeln!(output, "```").unwrap();

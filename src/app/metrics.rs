@@ -64,7 +64,7 @@ use crate::RvcConfig;
 // Output mode
 // ============================================================================
 
-enum OutputMode {
+pub(super) enum OutputMode {
     Plain,
     Json,
     Yaml,
@@ -72,7 +72,7 @@ enum OutputMode {
 }
 
 impl OutputMode {
-    fn from_flags(json: bool, yaml: bool, markdown: bool) -> Self {
+    pub(super) fn from_flags(json: bool, yaml: bool, markdown: bool) -> Self {
         if json {
             Self::Json
         } else if yaml {
@@ -85,29 +85,29 @@ impl OutputMode {
     }
 }
 
+/// Shared options for metrics display and diff commands.
+pub(super) struct MetricsOpts<'a> {
+    pub config_path: &'a str,
+    pub base_dir: &'a Path,
+    pub filter_steps: &'a [String],
+    pub mode: OutputMode,
+    pub points: usize,
+    pub show_all: bool,
+    pub show_timestamps: bool,
+}
+
 // ============================================================================
 // run_metrics (current working tree — no diff)
 // ============================================================================
 
-pub(super) fn run_metrics(
-    config_path: &str,
-    base_dir: &Path,
-    filter_steps: &[String],
-    json_output: bool,
-    yaml_output: bool,
-    markdown_output: bool,
-    points: usize,
-    show_all: bool,
-    show_timestamps: bool,
-) -> Result<()> {
-    let config = RvcConfig::load(Path::new(config_path))
-        .with_context(|| format!("Failed to load {}", config_path))?;
+pub(super) fn run_metrics(opts: &MetricsOpts) -> Result<()> {
+    let config = RvcConfig::load(Path::new(opts.config_path))
+        .with_context(|| format!("Failed to load {}", opts.config_path))?;
 
-    let all_metrics = read_current_metrics(&config, base_dir);
-    let mode = OutputMode::from_flags(json_output, yaml_output, markdown_output);
+    let all_metrics = read_current_metrics(&config, opts.base_dir);
 
     let (steps_only, selector_step, selector_metric, label_filter) =
-        parse_selector_from_steps(filter_steps);
+        parse_selector_from_steps(opts.filter_steps);
 
     let mut has_metrics = false;
     let mut json_steps: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
@@ -134,7 +134,7 @@ pub(super) fn run_metrics(
 
             let title = format_metric_title(step_name, metric_name, &label_filter);
 
-            match mode {
+            match &opts.mode {
                 OutputMode::Json | OutputMode::Yaml => {
                     let entry = metric_snapshot_to_json(Some(data), &label_filter);
                     json_steps
@@ -145,14 +145,14 @@ pub(super) fn run_metrics(
                         .insert(metric_name.clone(), entry);
                 }
                 OutputMode::Markdown => {
-                    let mut block = format!("### {}\n\n", title);
+                    let mut block = format!("### {title}\n\n");
                     if let Some(parsed) = crate::metrics::parse_metric(data) {
                         let parsed = crate::metrics::filter_parsed_metric(&parsed, &label_filter);
                         block.push_str(&crate::metrics::format_parsed_metric_markdown(
                             &parsed,
-                            points,
-                            show_all,
-                            show_timestamps,
+                            opts.points,
+                            opts.show_all,
+                            opts.show_timestamps,
                         ));
                     } else {
                         block.push_str("```\n");
@@ -173,9 +173,9 @@ pub(super) fn run_metrics(
                                 step_name,
                                 metric_name,
                                 &parsed,
-                                points,
-                                show_all,
-                                show_timestamps,
+                                opts.points,
+                                opts.show_all,
+                                opts.show_timestamps,
                             )
                         );
                     } else {
@@ -190,11 +190,11 @@ pub(super) fn run_metrics(
     }
 
     emit_output(
-        &mode,
+        &opts.mode,
         &json_steps,
         &markdown_blocks,
         has_metrics,
-        filter_steps,
+        opts.filter_steps,
     )
 }
 
@@ -203,41 +203,32 @@ pub(super) fn run_metrics(
 // ============================================================================
 
 pub(super) fn run_metrics_diff(
-    config_path: &str,
-    base_dir: &Path,
-    filter_steps: &[String],
+    opts: &MetricsOpts,
     refs: &[String],
-    json_output: bool,
-    yaml_output: bool,
-    markdown_output: bool,
-    points: usize,
-    show_all: bool,
-    show_timestamps: bool,
     show_deltas_override: Option<bool>,
 ) -> Result<()> {
-    let config = RvcConfig::load(Path::new(config_path))
-        .with_context(|| format!("Failed to load {}", config_path))?;
+    let config = RvcConfig::load(Path::new(opts.config_path))
+        .with_context(|| format!("Failed to load {}", opts.config_path))?;
 
-    let config_abs = shared::resolve_config_abs(config_path, base_dir);
+    let config_abs = shared::resolve_config_abs(opts.config_path, opts.base_dir);
 
     // Stage 1: Load metrics from all refs.
-    let (base_ref, target_refs) = resolve_diff_refs(base_dir, refs)?;
+    let (base_ref, target_refs) = resolve_diff_refs(opts.base_dir, refs)?;
     let base_display_ref = display_ref_label(&base_ref);
     let target_display_refs: Vec<String> =
         target_refs.iter().map(|r| display_ref_label(r)).collect();
     let show_deltas = show_deltas_override.unwrap_or(target_refs.len() == 1);
-    let mode = OutputMode::from_flags(json_output, yaml_output, markdown_output);
-    let opts = DiffOpts {
-        points,
-        show_all,
-        show_timestamps,
+    let diff_opts = DiffOpts {
+        points: opts.points,
+        show_all: opts.show_all,
+        show_timestamps: opts.show_timestamps,
     };
 
     let (steps_only, selector_step, selector_metric, label_filter) =
-        parse_selector_from_steps(filter_steps);
+        parse_selector_from_steps(opts.filter_steps);
 
     let base_metrics = load_and_filter_metrics(
-        base_dir,
+        opts.base_dir,
         &base_ref,
         &config_abs,
         &steps_only,
@@ -248,7 +239,7 @@ pub(super) fn run_metrics_diff(
     let mut targets: Vec<(String, MetricsMap)> = Vec::new();
     for target_ref in &target_refs {
         let metrics = if target_ref == "(working)" {
-            let all = read_current_metrics(&config, base_dir);
+            let all = read_current_metrics(&config, opts.base_dir);
             filter_metrics_map(
                 filter_by_steps(all, &steps_only),
                 selector_step.as_deref(),
@@ -256,7 +247,7 @@ pub(super) fn run_metrics_diff(
             )
         } else {
             load_and_filter_metrics(
-                base_dir,
+                opts.base_dir,
                 target_ref,
                 &config_abs,
                 &steps_only,
@@ -273,12 +264,12 @@ pub(super) fn run_metrics_diff(
         &targets,
         &base_metrics,
         &label_filter,
-        &opts,
+        &diff_opts,
         show_deltas,
     );
 
     // Stage 3: Render in the chosen format.
-    match mode {
+    match &opts.mode {
         OutputMode::Json | OutputMode::Yaml => {
             let output = render_diffs_json(
                 &diffs,
@@ -286,7 +277,7 @@ pub(super) fn run_metrics_diff(
                 &target_display_refs,
                 &label_filter,
             );
-            if matches!(mode, OutputMode::Json) {
+            if matches!(opts.mode, OutputMode::Json) {
                 println!("{}", serde_json::to_string_pretty(&output)?);
             } else {
                 let yaml = serde_yaml::to_string(&output)?;
@@ -294,7 +285,7 @@ pub(super) fn run_metrics_diff(
             }
         }
         OutputMode::Markdown => {
-            let blocks = render_diffs_markdown(&diffs, &label_filter, &opts);
+            let blocks = render_diffs_markdown(&diffs, &label_filter, &diff_opts);
             if blocks.is_empty() {
                 println!("{}", "No metrics to compare".dimmed());
             } else {
@@ -308,12 +299,12 @@ pub(super) fn run_metrics_diff(
                 &target_display_refs,
                 show_deltas,
                 &label_filter,
-                &opts,
+                &diff_opts,
             );
             if output.trim().is_empty() {
                 println!("{}", "No metrics to compare".dimmed());
             } else {
-                print!("{}", output);
+                print!("{output}");
             }
         }
     }
@@ -393,7 +384,7 @@ fn compute_metric_diffs<'a>(
 }
 
 fn parse_and_filter(data: Option<&MetricContent>, label_filter: &[String]) -> Option<ParsedMetric> {
-    data.and_then(|d| crate::metrics::parse_metric(d))
+    data.and_then(crate::metrics::parse_metric)
         .map(|p| crate::metrics::filter_parsed_metric(&p, label_filter))
 }
 
@@ -471,7 +462,7 @@ fn build_flat_table(
     for (label, _, _) in rows.iter().skip(1) {
         headers.push(label.clone());
         if include_deltas {
-            headers.push(format!("{}.Δ", label));
+            headers.push(format!("{label}.Δ"));
         }
     }
 
@@ -554,9 +545,9 @@ fn build_timeseries_table(
     for col in &columns {
         headers.push(format!("{}.{}", rows[0].0, col));
         for (label, _, _) in rows.iter().skip(1) {
-            headers.push(format!("{}.{}", label, col));
+            headers.push(format!("{label}.{col}"));
             if include_deltas {
-                headers.push(format!("{}.Δ({})", label, col));
+                headers.push(format!("{label}.Δ({col})"));
             }
         }
     }
@@ -594,7 +585,7 @@ fn build_timeseries_table(
     for (label, _, _) in rows.iter().skip(1) {
         summary_headers.push(label.clone());
         if include_deltas {
-            summary_headers.push(format!("{}.Δ", label));
+            summary_headers.push(format!("{label}.Δ"));
         }
     }
 
@@ -652,9 +643,9 @@ fn build_histogram_table(
     for col in &columns {
         headers.push(format!("{}.{}", rows[0].0, col));
         for (label, _, _) in rows.iter().skip(1) {
-            headers.push(format!("{}.{}", label, col));
+            headers.push(format!("{label}.{col}"));
             if include_deltas {
-                headers.push(format!("{}.Δ({})", label, col));
+                headers.push(format!("{label}.Δ({col})"));
             }
         }
     }
@@ -902,7 +893,7 @@ fn render_diffs_markdown(
             block.push_str(&table_to_markdown(table));
         } else {
             for (label, raw) in &diff.raw_rows {
-                block.push_str(&format!("#### {}\n\n", label));
+                block.push_str(&format!("#### {label}\n\n"));
                 block.push_str(&metric_snapshot_to_markdown(*raw, label_filter, opts));
                 block.push_str("\n\n");
             }
@@ -934,7 +925,7 @@ fn render_diffs_plain(
             target_names.join(", ")
         )
     };
-    out.push_str(&format!("{}\n\n", header));
+    out.push_str(&format!("{header}\n\n"));
 
     for diff in diffs {
         out.push_str(&format!(
@@ -946,9 +937,9 @@ fn render_diffs_plain(
             out.push_str(&table_to_plain(table));
         } else {
             for (label, raw) in &diff.raw_rows {
-                out.push_str(&format!("  {}:\n", label));
+                out.push_str(&format!("  {label}:\n"));
                 for line in metric_snapshot_to_plain(*raw, label_filter, opts).lines() {
-                    out.push_str(&format!("    {}\n", line));
+                    out.push_str(&format!("    {line}\n"));
                 }
             }
         }
@@ -988,7 +979,7 @@ fn display_headers_for_text(headers: &[String]) -> Vec<String> {
             if h.ends_with(".Δ") {
                 "Δ".to_string()
             } else if let Some((_, inner)) = h.split_once(".Δ(") {
-                format!("Δ({}", inner)
+                format!("Δ({inner}")
             } else {
                 h.clone()
             }
@@ -1114,7 +1105,7 @@ fn table_to_json_values_for_kind(table: &MultiRefTable, refs: &[String]) -> serd
         ));
     }
     if table.kind == "histogram" {
-        let kind = RowKeyKind::BinKey {
+        let kind = RowKind::Bin {
             split_range: table.bin_range,
         };
         return serde_json::Value::Array(rows_to_nested_json(
@@ -1129,7 +1120,7 @@ fn table_to_json_values_for_kind(table: &MultiRefTable, refs: &[String]) -> serd
             &table.headers,
             &table.rows,
             refs,
-            &RowKeyKind::TimeKey,
+            &RowKind::Time,
         ));
     }
     serde_json::Value::Array(table_to_json_rows(table))
@@ -1154,16 +1145,16 @@ fn table_summary_to_json_for_kind(
 /// What the first column of a row represents, and how non-first-column
 /// headers map to refs. The three row-level kinds (flat, timeseries,
 /// histogram) differ only in these two aspects.
-enum RowKeyKind {
+enum RowKind {
     /// First column is "field"; non-key headers are bare ref names.
     /// Used for flat values and timeseries summary.
-    FieldKey,
+    Field,
     /// First column is a time label ("Δt"/"time"); non-key headers are
     /// "ref.col" or "ref.Δ(col)". Used for timeseries data rows.
-    TimeKey,
+    Time,
     /// First column is "bin"; non-key headers are "ref.col" or "ref.Δ(col)".
     /// Used for histogram data rows.
-    BinKey { split_range: bool },
+    Bin { split_range: bool },
 }
 
 /// Convert tabular rows into nested per-ref JSON objects.
@@ -1174,7 +1165,7 @@ fn rows_to_nested_json(
     headers: &[String],
     rows: &[Vec<String>],
     refs: &[String],
-    kind: &RowKeyKind,
+    kind: &RowKind,
 ) -> Vec<serde_json::Value> {
     rows.iter()
         .map(|row| {
@@ -1189,7 +1180,7 @@ fn rows_to_nested_json(
             for (header, value) in headers.iter().zip(row.iter()) {
                 // --- Handle the first column based on kind ---
                 match kind {
-                    RowKeyKind::FieldKey => {
+                    RowKind::Field => {
                         if header == "field" {
                             continue;
                         }
@@ -1197,7 +1188,7 @@ fn rows_to_nested_json(
                         if let Some(ref_name) = parse_ref_delta_header(header) {
                             if let Some(ref_obj) = per_ref.get_mut(ref_name) {
                                 ref_obj.insert(
-                                    format!("Δ({})", first_col_key),
+                                    format!("Δ({first_col_key})"),
                                     serde_json::Value::String(value.clone()),
                                 );
                             }
@@ -1212,13 +1203,13 @@ fn rows_to_nested_json(
                         }
                         continue;
                     }
-                    RowKeyKind::TimeKey => {
+                    RowKind::Time => {
                         if header == "Δt" || header == "time" {
                             out.insert(header.clone(), serde_json::Value::String(value.clone()));
                             continue;
                         }
                     }
-                    RowKeyKind::BinKey { split_range } => {
+                    RowKind::Bin { split_range } => {
                         if header == "bin" {
                             if *split_range {
                                 if let Some((start, end)) = value.split_once("..") {
@@ -1251,7 +1242,7 @@ fn rows_to_nested_json(
                 if let Some((ref_name, metric_name)) = parse_ref_metric_delta_header(header) {
                     if let Some(ref_obj) = per_ref.get_mut(ref_name) {
                         ref_obj.insert(
-                            format!("Δ({})", metric_name),
+                            format!("Δ({metric_name})"),
                             serde_json::Value::String(value.clone()),
                         );
                     }
@@ -1279,7 +1270,7 @@ fn rows_to_nested_json(
         .collect()
 }
 
-/// Convert rows with FieldKey layout into a single per-ref object
+/// Convert rows with Field layout into a single per-ref object
 /// (used for flat diffs and timeseries summaries where the output is
 /// an object keyed by ref, not an array of rows).
 fn field_rows_to_nested_object(
@@ -1287,7 +1278,7 @@ fn field_rows_to_nested_object(
     rows: &[Vec<String>],
     refs: &[String],
 ) -> serde_json::Map<String, serde_json::Value> {
-    let arr = rows_to_nested_json(headers, rows, refs, &RowKeyKind::FieldKey);
+    let arr = rows_to_nested_json(headers, rows, refs, &RowKind::Field);
     // Merge all row objects into a single per-ref map
     let mut out = serde_json::Map::new();
     let mut per_ref: IndexMap<String, serde_json::Map<String, serde_json::Value>> = refs
@@ -1454,7 +1445,7 @@ fn metric_snapshot_to_plain(
             match parsed {
                 ParsedMetric::Flat(metrics) => metrics
                     .iter()
-                    .map(|(k, v)| format!("{}: {}", k, v))
+                    .map(|(k, v)| format!("{k}: {v}"))
                     .collect::<Vec<String>>()
                     .join("\n"),
                 _ => crate::metrics::format_parsed_metric_with_options(
@@ -1484,7 +1475,7 @@ fn metric_snapshot_to_plain(
 
 fn format_metric_title(step_name: &str, metric_name: &str, label_filter: &[String]) -> String {
     if label_filter.is_empty() {
-        format!("{}:{}", step_name, metric_name)
+        format!("{step_name}:{metric_name}")
     } else {
         format!("{}:{}:{}", step_name, metric_name, label_filter.join(":"))
     }

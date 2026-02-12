@@ -37,7 +37,7 @@ pub(super) fn run_plots(
     no_diff: bool,
 ) -> Result<()> {
     let config = RvcConfig::load(Path::new(config_path))
-        .with_context(|| format!("Failed to load {}", config_path))?;
+        .with_context(|| format!("Failed to load {config_path}"))?;
     let config_abs = shared::resolve_config_abs(config_path, base_dir);
 
     let metrics_by_ref = if no_diff {
@@ -107,14 +107,14 @@ fn write_spec_files(output_dir: &Path, charts: &[plots::Chart]) -> Result<()> {
 
         let count = seen.entry(safe_base.clone()).or_insert(0);
         let filename = if *count == 0 {
-            format!("{}.vl.json", safe_base)
+            format!("{safe_base}.vl.json")
         } else {
-            format!("{}-{}.vl.json", safe_base, count)
+            format!("{safe_base}-{count}.vl.json")
         };
         *count += 1;
 
         let json = serde_json::to_string_pretty(&chart.spec)
-            .with_context(|| format!("Failed to serialize spec {}", filename))?;
+            .with_context(|| format!("Failed to serialize spec {filename}"))?;
         atomic_write(&specs_dir.join(&filename), &json)?;
     }
 
@@ -169,16 +169,15 @@ impl LivePlotHandle {
         }
 
         let status = if success { "done" } else { "failed" };
-        if let Err(e) = do_live_update(
-            &self.config_path,
-            &self.base_dir,
-            &self.config_abs,
-            &self.js_path,
-            &self.filter_steps,
-            &self.refs,
-            u64::MAX,
-            Some(status),
-        ) {
+        let ctx = LiveCtx {
+            config_path: &self.config_path,
+            base_dir: &self.base_dir,
+            config_abs: &self.config_abs,
+            js_path: &self.js_path,
+            filter_steps: &self.filter_steps,
+            refs: &self.refs,
+        };
+        if let Err(e) = do_live_update(&ctx, u64::MAX, Some(status)) {
             eprintln!("{}: {}", "Error in final plot update".red(), e);
         }
     }
@@ -201,7 +200,7 @@ pub(crate) fn start_live_plots(
     refs: &[String],
 ) -> Result<LivePlotHandle> {
     let config = RvcConfig::load(Path::new(config_path))
-        .with_context(|| format!("Failed to load {}", config_path))?;
+        .with_context(|| format!("Failed to load {config_path}"))?;
     let config_abs = shared::resolve_config_abs(config_path, base_dir);
 
     // In live mode with explicit refs, always include working tree as a target.
@@ -252,16 +251,15 @@ pub(crate) fn start_live_plots(
     let thread_refs = live_refs.clone();
 
     let join = std::thread::spawn(move || {
-        live_poll_loop(
-            &thread_config_path,
-            &thread_base_dir,
-            &thread_config_abs,
-            &thread_js_path,
-            &metric_paths,
-            &thread_filter_steps,
-            &thread_refs,
-            &thread_stop,
-        );
+        let ctx = LiveCtx {
+            config_path: &thread_config_path,
+            base_dir: &thread_base_dir,
+            config_abs: &thread_config_abs,
+            js_path: &thread_js_path,
+            filter_steps: &thread_filter_steps,
+            refs: &thread_refs,
+        };
+        live_poll_loop(&ctx, &metric_paths, &thread_stop);
     });
 
     Ok(LivePlotHandle {
@@ -277,14 +275,19 @@ pub(crate) fn start_live_plots(
     })
 }
 
+/// Context for live-update plot rendering.
+struct LiveCtx<'a> {
+    config_path: &'a str,
+    base_dir: &'a Path,
+    config_abs: &'a Path,
+    js_path: &'a Path,
+    filter_steps: &'a [String],
+    refs: &'a [String],
+}
+
 fn live_poll_loop(
-    config_path: &str,
-    base_dir: &Path,
-    config_abs: &Path,
-    js_path: &Path,
+    ctx: &LiveCtx,
     metric_paths: &[PathBuf],
-    filter_steps: &[String],
-    refs: &[String],
     stop_flag: &AtomicBool,
 ) {
     let mut last_mtimes = snapshot_mtimes(metric_paths);
@@ -300,37 +303,21 @@ fn live_poll_loop(
         last_mtimes = current_mtimes;
         version += 1;
 
-        if let Err(e) = do_live_update(
-            config_path,
-            base_dir,
-            config_abs,
-            js_path,
-            filter_steps,
-            refs,
-            version,
-            None,
-        ) {
+        if let Err(e) = do_live_update(ctx, version, None) {
             eprintln!("{}: {}", "Plot update error".red(), e);
         }
     }
 }
 
-fn do_live_update(
-    config_path: &str,
-    base_dir: &Path,
-    config_abs: &Path,
-    js_path: &Path,
-    filter_steps: &[String],
-    refs: &[String],
-    version: u64,
-    status: Option<&str>,
-) -> Result<()> {
+fn do_live_update(ctx: &LiveCtx, version: u64, status: Option<&str>) -> Result<()> {
     let config =
-        RvcConfig::load(Path::new(config_path)).with_context(|| "Failed to reload config")?;
-    let charts = build_diff_charts_ignore_errors(&config, base_dir, config_abs, filter_steps, refs);
-    let mermaid_dag = build_mermaid_dag(&config, base_dir);
+        RvcConfig::load(Path::new(ctx.config_path)).with_context(|| "Failed to reload config")?;
+    let charts = build_diff_charts_ignore_errors(
+        &config, ctx.base_dir, ctx.config_abs, ctx.filter_steps, ctx.refs,
+    );
+    let mermaid_dag = build_mermaid_dag(&config, ctx.base_dir);
     let data_js = plots::render_data_js(&charts, version, status, mermaid_dag.as_deref());
-    atomic_write(js_path, &data_js)?;
+    atomic_write(ctx.js_path, &data_js)?;
     Ok(())
 }
 

@@ -33,6 +33,9 @@ const TMPL_HISTOGRAM_ROW: &str = include_str!("templates/histogram-row.vl.json")
 const TMPL_HTML: &str = include_str!("templates/plots.html");
 const TMPL_POLL_JS: &str = include_str!("templates/plots-poll.js");
 
+/// Metrics grouped by ref label: `(ref_label, step → metric_name → content)`.
+pub type RefMetrics = (String, IndexMap<String, IndexMap<String, MetricContent>>);
+
 /// Target base width for all chart SVGs.
 const BASE_SVG_WIDTH: usize = 1270;
 
@@ -76,7 +79,7 @@ pub struct Section {
 /// Each entry in `metrics_by_ref` is `(ref_label, step→metric→content)`.
 /// The first entry is treated as the base ref for delta computation.
 pub fn build_charts(
-    metrics_by_ref: &[(String, IndexMap<String, IndexMap<String, MetricContent>>)],
+    metrics_by_ref: &[RefMetrics],
 ) -> Vec<Chart> {
     let keys = collect_metric_keys(metrics_by_ref);
     let mut charts = Vec::new();
@@ -88,12 +91,12 @@ pub fn build_charts(
                 let parsed = all_metrics
                     .get(step)
                     .and_then(|m| m.get(metric))
-                    .and_then(|d| crate::metrics::parse_metric(d));
+                    .and_then(crate::metrics::parse_metric);
                 (ref_name.clone(), parsed)
             })
             .collect();
 
-        let title = format!("{}:{}", step, metric);
+        let title = format!("{step}:{metric}");
         charts.extend(charts_for_metric(step, &title, &parsed_by_ref));
     }
 
@@ -120,7 +123,7 @@ pub fn group_into_sections(charts: &[Chart]) -> Vec<Section> {
 
 /// Collect unique (step, metric) keys in first-seen order across all refs.
 fn collect_metric_keys(
-    metrics_by_ref: &[(String, IndexMap<String, IndexMap<String, MetricContent>>)],
+    metrics_by_ref: &[RefMetrics],
 ) -> Vec<(String, String)> {
     let mut keys = IndexSet::new();
     for (_, metrics) in metrics_by_ref {
@@ -167,7 +170,7 @@ fn format_number_smart(v: f64) -> String {
         6
     };
 
-    let mut s = format!("{:.*}", decimals, v);
+    let mut s = format!("{v:.decimals$}");
     while s.contains('.') && s.ends_with('0') {
         s.pop();
     }
@@ -386,7 +389,7 @@ fn timeseries_charts(
                 .collect();
 
             let max_tick_labels = 12usize;
-            let tick_stride = (x_labels.len() + max_tick_labels - 1) / max_tick_labels;
+            let tick_stride = x_labels.len().div_ceil(max_tick_labels);
             let mut tick_values: Vec<String> = x_labels
                 .iter()
                 .enumerate()
@@ -624,7 +627,7 @@ fn flat_charts(
                     let label = if delta.is_empty() {
                         value_text
                     } else {
-                        format!("{} ({})", value_text, delta)
+                        format!("{value_text} ({delta})")
                     };
                     rows.push((ref_name.clone(), val, label));
                 }
@@ -918,8 +921,7 @@ pub fn render_html(
 
     let dag_html = match mermaid_dag {
         Some(code) => format!(
-            r#"<div class="mb-8"><h2 class="font-light text-xl text-gray-500 mt-7 mb-3">Pipeline DAG</h2><div class="bg-white rounded-lg p-5 mb-4 shadow-sm overflow-hidden"><div class="flex justify-center"><pre id="dag-mermaid" class="mermaid inline-block">{}</pre></div></div></div>"#,
-            code
+            r#"<div class="mb-8"><h2 class="font-light text-xl text-gray-500 mt-7 mb-3">Pipeline DAG</h2><div class="bg-white rounded-lg p-5 mb-4 shadow-sm overflow-hidden"><div class="flex justify-center"><pre id="dag-mermaid" class="mermaid inline-block">{code}</pre></div></div></div>"#
         ),
         None => String::new(),
     };
@@ -942,11 +944,11 @@ pub fn render_data_js(
     mermaid_dag: Option<&str>,
 ) -> String {
     let status_js = match status {
-        Some(s) => format!("window.RVC_STATUS = {:?};\n", s),
+        Some(s) => format!("window.RVC_STATUS = {s:?};\n"),
         None => String::new(),
     };
     let dag_js = match mermaid_dag {
-        Some(code) => format!("window.RVC_MERMAID_DAG = {:?};\n", code),
+        Some(code) => format!("window.RVC_MERMAID_DAG = {code:?};\n"),
         None => String::new(),
     };
 

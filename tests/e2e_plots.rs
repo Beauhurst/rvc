@@ -42,8 +42,7 @@ fn extract_specs(sections: &[serde_json::Value]) -> Vec<serde_json::Value> {
 fn validate_spec(spec: &serde_json::Value, label: &str) {
     assert!(
         spec.get("$schema").is_some() || spec.get("facet").is_some(), // faceted specs have $schema at top level
-        "{}: missing $schema",
-        label
+        "{label}: missing $schema"
     );
     // Specs with facet have data at top level, others at spec level
     let data_values = spec
@@ -53,8 +52,7 @@ fn validate_spec(spec: &serde_json::Value, label: &str) {
     if spec.get("concat").is_none() {
         assert!(
             data_values.map(|v| v.is_array()).unwrap_or(false),
-            "{}: data.values should be a non-null array",
-            label
+            "{label}: data.values should be a non-null array"
         );
     }
 }
@@ -114,23 +112,21 @@ steps:
         specs.len()
     );
     for (i, spec) in specs.iter().enumerate() {
-        validate_spec(spec, &format!("timeseries spec {}", i));
+        validate_spec(spec, &format!("timeseries spec {i}"));
         // Each spec should have data points from both HEAD and working
         let values = spec.pointer("/data/values").unwrap().as_array().unwrap();
         let refs: std::collections::HashSet<&str> = values
             .iter()
             .filter_map(|v| v.get("ref").and_then(|r| r.as_str()))
             .collect();
-        assert!(refs.contains("HEAD"), "spec {} should have HEAD data", i);
+        assert!(refs.contains("HEAD"), "spec {i} should have HEAD data");
         assert!(
             refs.contains("working"),
-            "spec {} should have working data",
-            i
+            "spec {i} should have working data"
         );
         assert!(
             spec.pointer("/layer/1/encoding/tooltip").is_some(),
-            "timeseries spec {} should include cross-ref tooltip encoding",
-            i
+            "timeseries spec {i} should include cross-ref tooltip encoding"
         );
     }
 
@@ -395,8 +391,7 @@ steps:
     let dir_name = root.file_name().unwrap().to_str().unwrap();
     assert!(
         html.contains(dir_name),
-        "Page should contain directory name: {}",
-        dir_name
+        "Page should contain directory name: {dir_name}"
     );
 }
 
@@ -642,13 +637,11 @@ steps:
     // Should have separate spec files for acc and loss columns
     assert!(
         spec_names.iter().any(|n| n.contains("acc")),
-        "Should have acc spec file, got: {:?}",
-        spec_names
+        "Should have acc spec file, got: {spec_names:?}"
     );
     assert!(
         spec_names.iter().any(|n| n.contains("loss")),
-        "Should have loss spec file, got: {:?}",
-        spec_names
+        "Should have loss spec file, got: {spec_names:?}"
     );
 }
 

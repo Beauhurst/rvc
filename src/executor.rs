@@ -392,7 +392,7 @@ fn print_command(
         if !env_vars.is_empty() {
             println!("  {}", "Environment:".dimmed());
             for (name, value) in env_vars {
-                println!("    {}={}", name, value);
+                println!("    {name}={value}");
             }
         }
     } else {
@@ -502,7 +502,7 @@ fn ensure_declared_artifact_dirs(step: &Step, wdir: &Path) -> Result<()> {
 }
 
 fn find_missing_declared_artifacts(step: &Step, wdir: &Path) -> (Vec<String>, Vec<String>) {
-    let interpolation_vars = build_artifact_interpolation_vars(step);
+    let interpolation_vars = step.env_vars();
 
     let missing_outputs = step
         .config
@@ -511,7 +511,7 @@ fn find_missing_declared_artifacts(step: &Step, wdir: &Path) -> (Vec<String>, Ve
         .filter(|(_, output)| !wdir.join(output.path()).exists())
         .map(|(name, output)| {
             let display_path = resolve_path_for_display(output.path(), &interpolation_vars);
-            format!("{} ({})", name, display_path)
+            format!("{name} ({display_path})")
         })
         .collect();
 
@@ -522,33 +522,11 @@ fn find_missing_declared_artifacts(step: &Step, wdir: &Path) -> (Vec<String>, Ve
         .filter(|(_, metric)| !wdir.join(metric.path()).exists())
         .map(|(name, metric)| {
             let display_path = resolve_path_for_display(metric.path(), &interpolation_vars);
-            format!("{} ({})", name, display_path)
+            format!("{name} ({display_path})")
         })
         .collect();
 
     (missing_outputs, missing_metrics)
-}
-
-fn build_artifact_interpolation_vars(step: &Step) -> IndexMap<String, String> {
-    let mut vars = IndexMap::new();
-
-    for (name, path) in &step.config.inputs {
-        vars.insert(name.clone(), path.clone());
-    }
-    for (name, output) in &step.config.outputs {
-        vars.insert(name.clone(), output.path().to_string());
-    }
-    for (name, value) in &step.config.params {
-        vars.insert(name.clone(), value.clone());
-    }
-    // Metrics are last and only fill missing keys, so a metric like
-    // METRIC: ${METRIC} can still resolve from params/outputs when present.
-    for (name, metric) in &step.config.metrics {
-        vars.entry(name.clone())
-            .or_insert_with(|| metric.path().to_string());
-    }
-
-    vars
 }
 
 fn resolve_path_for_display(path: &str, env_vars: &IndexMap<String, String>) -> String {
@@ -558,7 +536,7 @@ fn resolve_path_for_display(path: &str, env_vars: &IndexMap<String, String>) -> 
     for _ in 0..10 {
         let mut changed = false;
         for (name, value) in env_vars {
-            let token = format!("${{{}}}", name);
+            let token = format!("${{{name}}}");
             if resolved.contains(&token) {
                 let next = resolved.replace(&token, value);
                 if next != resolved {
@@ -672,7 +650,7 @@ fn cache_directory(
         source: e,
     })?;
 
-    let manifest_path = manifest_dir.join(format!("{}.manifest", dir_hash));
+    let manifest_path = manifest_dir.join(format!("{dir_hash}.manifest"));
     let manifest_content = entries
         .iter()
         .map(|e| format!("{}\t{}", e.relative_path, e.hash))
@@ -822,11 +800,11 @@ fn run_command(
             let stderr = String::from_utf8_lossy(&output.stderr).to_string();
 
             if !stdout.is_empty() {
-                println!("{}", stdout);
+                println!("{stdout}");
             }
 
             if !stderr.is_empty() {
-                eprintln!("{}", stderr);
+                eprintln!("{stderr}");
             }
 
             if output.status.success() {

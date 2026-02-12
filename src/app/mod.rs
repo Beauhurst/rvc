@@ -53,40 +53,38 @@ pub async fn run(cli: Cli) -> Result<()> {
         }
         Commands::Cache { command } => match command {
             CacheCommands::Push { steps, jobs, force } => {
-                let jobs = jobs.unwrap_or_else(|| {
-                    std::thread::available_parallelism()
-                        .map(|p| p.get())
-                        .unwrap_or(4)
-                });
-                remote::run_push(
-                    &cli.file,
-                    &lock_path,
-                    &base_dir,
-                    cli.dry_run,
-                    cli.verbose,
-                    &steps,
-                    jobs,
+                let transfer = remote::TransferOpts {
+                    config_path: &cli.file,
+                    lock_path: &lock_path,
+                    base_dir: &base_dir,
+                    dry_run: cli.dry_run,
+                    verbose: cli.verbose,
+                    steps: &steps,
+                    jobs: jobs.unwrap_or_else(|| {
+                        std::thread::available_parallelism()
+                            .map(|p| p.get())
+                            .unwrap_or(4)
+                    }),
                     force,
-                )
-                .await?;
+                };
+                remote::run_push(&transfer).await?;
             }
             CacheCommands::Pull { steps, jobs, force } => {
-                let jobs = jobs.unwrap_or_else(|| {
-                    std::thread::available_parallelism()
-                        .map(|p| p.get())
-                        .unwrap_or(4)
-                });
-                remote::run_pull(
-                    &cli.file,
-                    &lock_path,
-                    &base_dir,
-                    cli.dry_run,
-                    cli.verbose,
-                    &steps,
-                    jobs,
+                let transfer = remote::TransferOpts {
+                    config_path: &cli.file,
+                    lock_path: &lock_path,
+                    base_dir: &base_dir,
+                    dry_run: cli.dry_run,
+                    verbose: cli.verbose,
+                    steps: &steps,
+                    jobs: jobs.unwrap_or_else(|| {
+                        std::thread::available_parallelism()
+                            .map(|p| p.get())
+                            .unwrap_or(4)
+                    }),
                     force,
-                )
-                .await?;
+                };
+                remote::run_pull(&transfer).await?;
             }
             CacheCommands::Status { steps, json, yaml } => {
                 if json && yaml {
@@ -138,6 +136,16 @@ pub async fn run(cli: Cli) -> Result<()> {
                     "Choose only one of --json, --yaml, or --markdown"
                 ));
             }
+            let opts = metrics::MetricsOpts {
+                config_path: &cli.file,
+                base_dir: &base_dir,
+                filter_steps: &steps,
+                mode: metrics::OutputMode::from_flags(json, yaml, markdown),
+                points,
+                show_all: all,
+                show_timestamps: timestamps,
+            };
+
             if diff || !refs.is_empty() {
                 let show_deltas = if deltas {
                     Some(true)
@@ -147,23 +155,9 @@ pub async fn run(cli: Cli) -> Result<()> {
                     None
                 };
 
-                metrics::run_metrics_diff(
-                    &cli.file,
-                    &base_dir,
-                    &steps,
-                    &refs,
-                    json,
-                    yaml,
-                    markdown,
-                    points,
-                    all,
-                    timestamps,
-                    show_deltas,
-                )?;
+                metrics::run_metrics_diff(&opts, &refs, show_deltas)?;
             } else {
-                metrics::run_metrics(
-                    &cli.file, &base_dir, &steps, json, yaml, markdown, points, all, timestamps,
-                )?;
+                metrics::run_metrics(&opts)?;
             }
         }
     }

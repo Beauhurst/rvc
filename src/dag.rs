@@ -13,8 +13,36 @@ pub struct Dag {
     all_output_paths: HashSet<String>,
 }
 
+/// Reject steps where the same name appears in more than one of
+/// inputs, outputs, params, or metrics.
+fn validate_no_duplicate_names(step: &Step) -> Result<()> {
+    let mut seen: HashMap<&str, &str> = HashMap::new();
+
+    for (name, kind) in step
+        .config
+        .inputs
+        .keys()
+        .map(|n| (n.as_str(), "inputs"))
+        .chain(step.config.outputs.keys().map(|n| (n.as_str(), "outputs")))
+        .chain(step.config.params.keys().map(|n| (n.as_str(), "params")))
+        .chain(step.config.metrics.keys().map(|n| (n.as_str(), "metrics")))
+    {
+        if let Some(&first) = seen.get(name) {
+            return Err(RvcError::DuplicateEnvVar {
+                step: step.name.clone(),
+                name: name.to_string(),
+                first: first.to_string(),
+                second: kind.to_string(),
+            });
+        }
+        seen.insert(name, kind);
+    }
+
+    Ok(())
+}
+
 fn safe_node_id(name: &str) -> String {
-    name.replace('-', "_").replace('.', "_")
+    name.replace(['-', '.'], "_")
 }
 
 impl Dag {
@@ -26,6 +54,11 @@ impl Dag {
             .collect();
 
         let step_names: HashSet<&str> = steps.iter().map(|s| s.name.as_str()).collect();
+
+        // Validate no duplicate env var names within a step
+        for step in &steps {
+            validate_no_duplicate_names(step)?;
+        }
 
         // Map output paths to their producing step
         let mut output_to_step: HashMap<&str, &str> = HashMap::new();
@@ -338,7 +371,7 @@ impl Dag {
 
         let max_from_width = edges.iter().map(|(from, _)| from.len()).max().unwrap_or(0);
         for (from, to) in edges {
-            out.push_str(&format!("{from:width$} -> {to}\n", width = max_from_width));
+            out.push_str(&format!("{from:max_from_width$} -> {to}\n"));
         }
 
         out
@@ -592,9 +625,54 @@ mod tests {
 
         let levels = dag.topological_levels();
 
-        assert!(levels.len() >= 1);
+        assert!(!levels.is_empty());
 
         let first_level_names: Vec<&str> = levels[0].iter().map(|s| s.name.as_str()).collect();
         assert!(first_level_names.contains(&"prepare"));
+    }
+
+    #[test]
+    fn test_duplicate_env_var_rejected() {
+        let mut steps = IndexMap::new();
+        steps.insert(
+            "bad".to_string(),
+            StepConfig {
+                cmd: "echo".to_string(),
+                wdir: None,
+                inputs: {
+                    let mut m = IndexMap::new();
+                    m.insert("X".to_string(), "a.txt".to_string());
+                    m
+                },
+                deps: vec![],
+                outputs: {
+                    let mut m = IndexMap::new();
+                    m.insert(
+                        "X".to_string(),
+                        OutputConfig::Short("b.txt".to_string()),
+                    );
+                    m
+                },
+                params: IndexMap::new(),
+                metrics: IndexMap::new(),
+                frozen: false,
+                always_changed: false,
+                sequential: false,
+            },
+        );
+
+        let config = RvcConfig {
+            settings: Default::default(),
+            vars: serde_yaml::Value::Null,
+            steps,
+            flat_vars: IndexMap::new(),
+        };
+
+        let err = Dag::build(&config).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("bad"), "{msg}");
+        assert!(msg.contains("X"), "{msg}");
+        assert!(msg.contains("inputs"), "{msg}");
+        assert!(msg.contains("outputs"), "{msg}");
     }
 }

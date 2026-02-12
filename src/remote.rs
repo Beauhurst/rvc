@@ -88,21 +88,21 @@ pub fn resolve_cache_files(hashes: &BTreeSet<String>, cache_dir: &Path) -> Resul
 /// Cache-relative path for a file hash: "{prefix}/{hash}"
 pub fn cache_rel_file(hash: &str) -> String {
     let prefix = &hash[..2.min(hash.len())];
-    format!("{}/{}", prefix, hash)
+    format!("{prefix}/{hash}")
 }
 
 /// Cache-relative path for a directory manifest: "{prefix}/{hash}.manifest"
 pub fn cache_rel_manifest(hash: &str) -> String {
     let prefix = &hash[..2.min(hash.len())];
-    format!("{}/{}.manifest", prefix, hash)
+    format!("{prefix}/{hash}.manifest")
 }
 
 /// Build the S3 object key for a cache file.
 pub fn s3_key(s3_prefix: &str, cache_rel: &str) -> String {
     if s3_prefix.is_empty() {
-        format!("cache/{}", cache_rel)
+        format!("cache/{cache_rel}")
     } else {
-        format!("{}/cache/{}", s3_prefix, cache_rel)
+        format!("{s3_prefix}/cache/{cache_rel}")
     }
 }
 
@@ -110,7 +110,7 @@ pub fn s3_key(s3_prefix: &str, cache_rel: &str) -> String {
 /// e.g., "s3://my-bucket/some/prefix" → ("my-bucket", "some/prefix")
 pub fn parse_s3_url(url: &str) -> Result<(String, String)> {
     let stripped = url.strip_prefix("s3://").ok_or_else(|| {
-        RvcError::InvalidFormat(format!("remote must start with s3://, got: {}", url))
+        RvcError::InvalidFormat(format!("remote must start with s3://, got: {url}"))
     })?;
 
     let (bucket, prefix) = match stripped.find('/') {
@@ -143,7 +143,7 @@ pub fn parse_s3_url(url: &str) -> Result<(String, String)> {
 
 /// Path to the etag sidecar for a cache file.
 pub fn etag_path(cache_dir: &Path, cache_rel: &str) -> PathBuf {
-    cache_dir.join(format!("{}.etag", cache_rel))
+    cache_dir.join(format!("{cache_rel}.etag"))
 }
 
 /// Check whether a cache file has a valid etag sidecar for the given S3 URI.
@@ -177,7 +177,7 @@ pub fn write_etag(cache_dir: &Path, cache_rel: &str, s3_uri: &str, etag: &str) -
             source: e,
         })?;
     }
-    let content = format!("{}\t{}", s3_uri, etag);
+    let content = format!("{s3_uri}\t{etag}");
     std::fs::write(&path, content).map_err(|e| RvcError::FileWrite {
         path: path.display().to_string(),
         source: e,

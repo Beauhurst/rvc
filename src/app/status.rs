@@ -33,7 +33,7 @@ pub(super) fn run_status(
     yaml: bool,
 ) -> Result<()> {
     let config = RvcConfig::load(Path::new(config_path))
-        .with_context(|| format!("Failed to load {}", config_path))?;
+        .with_context(|| format!("Failed to load {config_path}"))?;
 
     let lock = RvcLock::load(lock_path).with_context(|| "Failed to load rvc.lock")?;
 
@@ -232,11 +232,7 @@ fn print_status(
         };
 
         println!(
-            "{} {:width$} {}",
-            marker,
-            name,
-            detail,
-            width = max_name_len
+            "{marker} {name:max_name_len$} {detail}"
         );
     }
 }

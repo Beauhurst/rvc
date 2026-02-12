@@ -33,13 +33,11 @@ impl MetricFormat {
         }
 
         // Try JSON (single object or array)
-        if (trimmed.starts_with('{') && trimmed.ends_with('}'))
-            || (trimmed.starts_with('[') && trimmed.ends_with(']'))
-        {
-            if serde_json::from_str::<serde_json::Value>(trimmed).is_ok() {
+        if ((trimmed.starts_with('{') && trimmed.ends_with('}'))
+            || (trimmed.starts_with('[') && trimmed.ends_with(']')))
+            && serde_json::from_str::<serde_json::Value>(trimmed).is_ok() {
                 return MetricFormat::Json;
             }
-        }
 
         // Try CSV before YAML (YAML would match timestamps with colons)
         if lines.len() >= 2 {
@@ -126,9 +124,9 @@ impl MetricValue {
 impl std::fmt::Display for MetricValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            MetricValue::Int(i) => write!(f, "{}", i),
-            MetricValue::Float(v) => write!(f, "{:.6}", v),
-            MetricValue::String(s) => write!(f, "{}", s),
+            MetricValue::Int(i) => write!(f, "{i}"),
+            MetricValue::Float(v) => write!(f, "{v:.6}"),
+            MetricValue::String(s) => write!(f, "{s}"),
         }
     }
 }
@@ -266,7 +264,7 @@ impl BinLabel {
     pub fn display(&self) -> String {
         match self {
             BinLabel::Single(s) => s.clone(),
-            BinLabel::Range { start, end } => format!("{}..{}", start, end),
+            BinLabel::Range { start, end } => format!("{start}..{end}"),
         }
     }
 

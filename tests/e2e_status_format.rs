@@ -211,10 +211,10 @@ steps:
         .unwrap()
         .trim();
     let prefix = &hash[..2];
-    let cache_rel = format!("{}/{}", prefix, hash);
-    let etag_file = root.join(".rvc/cache").join(format!("{}.etag", cache_rel));
-    let s3_uri = format!("s3://test-bucket/prefix/cache/{}", cache_rel);
-    std::fs::write(etag_file, format!("{}\tetag-123", s3_uri)).unwrap();
+    let cache_rel = format!("{prefix}/{hash}");
+    let etag_file = root.join(".rvc/cache").join(format!("{cache_rel}.etag"));
+    let s3_uri = format!("s3://test-bucket/prefix/cache/{cache_rel}");
+    std::fs::write(etag_file, format!("{s3_uri}\tetag-123")).unwrap();
 
     let (ok, out) = run_rvc(root, &["status", "--json"]);
     assert!(ok, "status --json failed:\n{out}");
@@ -305,9 +305,9 @@ steps:
         .unwrap()
         .trim();
     let cache_rel = format!("{}/{}", &hash[..2], hash);
-    let etag_file = root.join(".rvc/cache").join(format!("{}.etag", cache_rel));
-    let s3_uri = format!("s3://test-bucket/prefix/cache/{}", cache_rel);
-    std::fs::write(etag_file, format!("{}\tetag-123", s3_uri)).unwrap();
+    let etag_file = root.join(".rvc/cache").join(format!("{cache_rel}.etag"));
+    let s3_uri = format!("s3://test-bucket/prefix/cache/{cache_rel}");
+    std::fs::write(etag_file, format!("{s3_uri}\tetag-123")).unwrap();
 
     let (ok, out) = run_rvc(root, &["status"]);
     assert!(ok, "status failed:\n{out}");

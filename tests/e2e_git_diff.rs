@@ -11,13 +11,12 @@ steps:
   gen:
     cmd: |
       mkdir -p out
-      printf '{{"value": {}}}\n' > "$M"
+      printf '{{"value": {value}}}\n' > "$M"
     params:
-      VALUE: '{}'
+      VALUE: '{value}'
     metrics:
       M: out/m.json
-"#,
-        value, value
+"#
     )
 }
 
@@ -99,7 +98,7 @@ fn e2e_git_diff_default_targets_feature_branch() {
     let (ok, diff_out) = run_rvc(root, &["metrics", "--diff"]);
     assert!(ok, "metrics --diff failed:\n{diff_out}");
     assert!(
-        diff_out.contains(&format!("Comparing {} against feat", default_branch)),
+        diff_out.contains(&format!("Comparing {default_branch} against feat")),
         "expected feature-branch default target:\n{diff_out}"
     );
 }

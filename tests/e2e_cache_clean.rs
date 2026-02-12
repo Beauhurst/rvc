@@ -10,11 +10,10 @@ steps:
   build:
     cmd: |
       mkdir -p out
-      echo "{}" > "$OUT"
+      echo "{value}" > "$OUT"
     outputs:
       OUT: out/data.txt
-"#,
-        value
+"#
     );
     write_file(root, "rvc.yaml", &yaml);
     let (ok, out) = run_rvc(root, &["run"]);
@@ -36,7 +35,7 @@ fn e2e_cache_clean_dry_run_and_delete_etag() {
     std::fs::create_dir_all(stale.parent().unwrap()).unwrap();
     std::fs::write(&stale, b"stale").unwrap();
     std::fs::write(
-        root.join(".rvc/cache").join(format!("{}.etag", stale_rel)),
+        root.join(".rvc/cache").join(format!("{stale_rel}.etag")),
         "s3://x/cache/zz/zzzzdeadbeef\tetag",
     )
     .unwrap();
@@ -86,7 +85,7 @@ fn e2e_cache_clean_dry_run_and_delete_etag() {
     assert!(
         !root
             .join(".rvc/cache")
-            .join(format!("{}.etag", stale_rel))
+            .join(format!("{stale_rel}.etag"))
             .exists(),
         "stale etag should be deleted"
     );

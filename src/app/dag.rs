@@ -9,10 +9,10 @@ pub(super) fn run_dag(
     config_path: &str,
     base_dir: &Path,
     plain: bool,
-    direction: crate::Direction,
+    direction: crate::mermaid::Direction,
 ) -> Result<()> {
     let config = RvcConfig::load(Path::new(config_path))
-        .with_context(|| format!("Failed to load {}", config_path))?;
+        .with_context(|| format!("Failed to load {config_path}"))?;
 
     let dag = Dag::build(&config).with_context(|| "Failed to build DAG")?;
     let statuses = shared::compute_step_statuses(&config, base_dir)?;
@@ -27,7 +27,7 @@ pub(super) fn run_dag(
     if plain {
         println!("{}", colourise_plain_status_markers(&rendered));
     } else {
-        println!("{}", rendered);
+        println!("{rendered}");
     }
 
     Ok(())

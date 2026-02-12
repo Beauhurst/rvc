@@ -304,12 +304,12 @@ fn e2e_push_skips_with_etag_sidecar() {
         .trim();
 
     let prefix = &hash[..2];
-    let cache_rel = format!("{}/{}", prefix, hash);
-    let s3_uri = format!("s3://test-bucket/prefix/cache/{}", cache_rel);
+    let cache_rel = format!("{prefix}/{hash}");
+    let s3_uri = format!("s3://test-bucket/prefix/cache/{cache_rel}");
 
     // Write a fake etag sidecar
-    let etag_file = cache_dir.join(format!("{}.etag", cache_rel));
-    std::fs::write(&etag_file, format!("{}\tfake-etag-12345", s3_uri)).unwrap();
+    let etag_file = cache_dir.join(format!("{cache_rel}.etag"));
+    std::fs::write(&etag_file, format!("{s3_uri}\tfake-etag-12345")).unwrap();
 
     // Dry-run push should say everything is up to date
     let (ok, out) = run_rvc(root, &["--dry-run", "cache", "push"]);
@@ -342,10 +342,10 @@ fn e2e_push_etag_wrong_remote_does_not_skip() {
         .trim();
 
     let prefix = &hash[..2];
-    let cache_rel = format!("{}/{}", prefix, hash);
+    let cache_rel = format!("{prefix}/{hash}");
 
     // Write etag for a DIFFERENT remote
-    let etag_file = cache_dir.join(format!("{}.etag", cache_rel));
+    let etag_file = cache_dir.join(format!("{cache_rel}.etag"));
     std::fs::write(
         &etag_file,
         "s3://other-bucket/other-prefix/cache/xx/xxx\tfake-etag",
@@ -383,12 +383,12 @@ fn e2e_push_force_ignores_etag() {
         .trim();
 
     let prefix = &hash[..2];
-    let cache_rel = format!("{}/{}", prefix, hash);
-    let s3_uri = format!("s3://test-bucket/prefix/cache/{}", cache_rel);
+    let cache_rel = format!("{prefix}/{hash}");
+    let s3_uri = format!("s3://test-bucket/prefix/cache/{cache_rel}");
 
     // Write a fake etag sidecar
-    let etag_file = cache_dir.join(format!("{}.etag", cache_rel));
-    std::fs::write(&etag_file, format!("{}\tfake-etag-12345", s3_uri)).unwrap();
+    let etag_file = cache_dir.join(format!("{cache_rel}.etag"));
+    std::fs::write(&etag_file, format!("{s3_uri}\tfake-etag-12345")).unwrap();
 
     // Without --force: up to date
     let (ok, out) = run_rvc(root, &["--dry-run", "cache", "push"]);

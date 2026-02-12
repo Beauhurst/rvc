@@ -210,7 +210,7 @@ impl StepConfig {
 fn substitute_vars(s: &str, vars: &IndexMap<String, String>) -> String {
     let mut result = s.to_string();
     for (name, value) in vars {
-        let pattern = format!("${{{}}}", name);
+        let pattern = format!("${{{name}}}");
         result = result.replace(&pattern, value);
     }
     result
@@ -230,7 +230,7 @@ fn flatten_vars_recursive(
                     let new_prefix = if prefix.is_empty() {
                         key.clone()
                     } else {
-                        format!("{}.{}", prefix, key)
+                        format!("{prefix}.{key}")
                     };
                     flatten_vars_recursive(v, &new_prefix, result);
                 }
@@ -356,6 +356,19 @@ impl RvcConfig {
 
     pub fn algorithm(&self) -> HashAlgorithm {
         self.settings.algorithm.clone().into()
+    }
+}
+
+impl RvcConfig {
+    /// Load config from a string
+    pub fn from_str(content: &str, path: &str) -> Result<Self> {
+        let mut config: RvcConfig =
+            serde_yaml::from_str(content).map_err(|e| RvcError::YamlParse {
+                path: path.to_string(),
+                source: e,
+            })?;
+        config.apply_vars();
+        Ok(config)
     }
 }
 
@@ -569,18 +582,5 @@ steps:
             report.outputs["REPORT"].path(),
             "/project/output/report.txt"
         );
-    }
-}
-
-impl RvcConfig {
-    /// Load config from a string
-    pub fn from_str(content: &str, path: &str) -> Result<Self> {
-        let mut config: RvcConfig =
-            serde_yaml::from_str(content).map_err(|e| RvcError::YamlParse {
-                path: path.to_string(),
-                source: e,
-            })?;
-        config.apply_vars();
-        Ok(config)
     }
 }

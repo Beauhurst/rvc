@@ -20,7 +20,7 @@ pub(super) async fn run_pipeline(
     live_refs: &[String],
 ) -> Result<()> {
     let config = RvcConfig::load(Path::new(config_path))
-        .with_context(|| format!("Failed to load {}", config_path))?;
+        .with_context(|| format!("Failed to load {config_path}"))?;
 
     let algorithm = config.algorithm();
     let lock = RvcLock::load(lock_path).with_context(|| "Failed to load rvc.lock")?;
@@ -34,7 +34,7 @@ pub(super) async fn run_pipeline(
 
         for t in &targets {
             if dag.get_step(t).is_none() {
-                return Err(anyhow::anyhow!("Target step '{}' not found", t));
+                return Err(anyhow::anyhow!("Target step '{t}' not found"));
             }
         }
 

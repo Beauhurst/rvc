@@ -15,8 +15,10 @@ pub enum HashAlgorithm {
     Blake2b,
 }
 
-impl HashAlgorithm {
-    pub fn from_str(s: &str) -> Result<Self> {
+impl std::str::FromStr for HashAlgorithm {
+    type Err = RvcError;
+
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
         match s.to_lowercase().as_str() {
             "md5" => Ok(HashAlgorithm::Md5),
             "sha256" => Ok(HashAlgorithm::Sha256),
@@ -24,6 +26,9 @@ impl HashAlgorithm {
             _ => Err(RvcError::InvalidHashAlgorithm(s.to_string())),
         }
     }
+}
+
+impl HashAlgorithm {
 
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -163,7 +168,7 @@ fn dir_size_recursive(dir: &Path, total: &mut u64) -> Result<()> {
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Hash an in-memory byte slice using the selected algorithm.

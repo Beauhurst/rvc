@@ -135,7 +135,7 @@ fn try_parse_json_histogram(arr: &[serde_json::Value]) -> Option<Histogram> {
     let has_bin_start = first.contains_key("bin_start");
     let has_bin_end = first.contains_key("bin_end");
 
-    if !has_bin && !(has_bin_start && has_bin_end) {
+    if !has_bin && (!has_bin_start || !has_bin_end) {
         return None;
     }
 
@@ -235,7 +235,7 @@ fn flatten_json(prefix: &str, value: &serde_json::Value, out: &mut FlatMetrics) 
                 let key = if prefix.is_empty() {
                     k.clone()
                 } else {
-                    format!("{}.{}", prefix, k)
+                    format!("{prefix}.{k}")
                 };
                 flatten_json(&key, v, out);
             }
@@ -245,7 +245,7 @@ fn flatten_json(prefix: &str, value: &serde_json::Value, out: &mut FlatMetrics) 
                 if prefix.is_empty() {
                     "length".to_string()
                 } else {
-                    format!("{}.length", prefix)
+                    format!("{prefix}.length")
                 },
                 MetricValue::Int(arr.len() as i64),
             );
@@ -343,7 +343,7 @@ fn parse_csv_timeseries_headerless(content: &str) -> Option<ParsedMetric> {
             if i == 1 {
                 "value".to_string()
             } else {
-                format!("value{}", i)
+                format!("value{i}")
             }
         })
         .collect();
@@ -468,7 +468,7 @@ fn parse_csv_flat_inner(
         } else {
             for (i, field) in record.iter().enumerate().skip(1) {
                 if let Some(header) = headers.get(i) {
-                    let key = format!("{}.{}", metric_name, header);
+                    let key = format!("{metric_name}.{header}");
                     metrics.insert(key, parse_value(field));
                 }
             }

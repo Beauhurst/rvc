@@ -53,6 +53,14 @@ pub enum RvcError {
 
     #[error("Invalid format: {0}")]
     InvalidFormat(String),
+
+    #[error("Step '{step}': name '{name}' used in both {first} and {second}")]
+    DuplicateEnvVar {
+        step: String,
+        name: String,
+        first: String,
+        second: String,
+    },
 }
 
 pub type Result<T> = std::result::Result<T, RvcError>;

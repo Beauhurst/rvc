@@ -46,7 +46,7 @@ pub fn format_metric(step_name: &str, metric_name: &str, data: &MetricContent) -
     ));
 
     for line in data.content.lines() {
-        out.push_str(&format!("  {}\n", line));
+        out.push_str(&format!("  {line}\n"));
     }
 
     out
@@ -77,7 +77,7 @@ pub fn format_parsed_metric_with_options(
 
 fn format_histogram(step_name: &str, metric_name: &str, hist: &Histogram) -> String {
     let mut out = String::new();
-    out.push_str(&format!("{}:{} (histogram)\n", step_name, metric_name));
+    out.push_str(&format!("{step_name}:{metric_name} (histogram)\n"));
     if hist.bins.is_empty() {
         out.push_str("  (empty)\n");
         return out;
@@ -111,7 +111,7 @@ fn format_histogram(step_name: &str, metric_name: &str, hist: &Histogram) -> Str
 
     let table = builder.build().with(Style::blank()).to_string();
     for line in table.lines() {
-        out.push_str(&format!("  {}\n", line));
+        out.push_str(&format!("  {line}\n"));
     }
 
     out
@@ -194,7 +194,7 @@ fn timeseries_markdown(
     }
     let table = builder.build().with(Style::markdown()).to_string();
 
-    format!("{}\n\n{}", header_table, table)
+    format!("{header_table}\n\n{table}")
 }
 
 fn timeseries_rows(
@@ -373,10 +373,10 @@ pub fn metric_value_to_json(value: &MetricValue) -> serde_json::Value {
 /// Format parsed flat metrics.
 pub fn format_flat_metrics(step_name: &str, metric_name: &str, metrics: &FlatMetrics) -> String {
     let mut out = String::new();
-    out.push_str(&format!("{}:{}\n", step_name, metric_name));
+    out.push_str(&format!("{step_name}:{metric_name}\n"));
 
     for (k, v) in metrics {
-        out.push_str(&format!("  {}: {}\n", k, v));
+        out.push_str(&format!("  {k}: {v}\n"));
     }
 
     out
@@ -393,7 +393,7 @@ pub fn format_timeseries_with_options(
 ) -> String {
     let mut out = String::new();
     let summary = summarize_timeseries(ts);
-    out.push_str(&format!("{}:{} (timeseries)\n", step_name, metric_name));
+    out.push_str(&format!("{step_name}:{metric_name} (timeseries)\n"));
     out.push_str(&format!("points: {}\n", summary.points));
     out.push_str(&format!("start: {}\n", summary.start));
     out.push_str(&format!("end: {}\n", summary.end));
@@ -412,7 +412,7 @@ pub fn format_timeseries_with_options(
     };
 
     let time_header = if show_timestamps { "timestamp" } else { "Δt" };
-    out.push_str(&format!("  {:>32}", time_header));
+    out.push_str(&format!("  {time_header:>32}"));
     for col in &columns {
         out.push_str(&format!(" {:>12}", truncate(col, 12)));
     }
@@ -477,18 +477,18 @@ pub fn format_timedelta(delta_micros: i128) -> String {
 
     if abs_micros >= 60.0 * 60.0 * 1_000_000.0 {
         let hours = abs_micros / (60.0 * 60.0 * 1_000_000.0);
-        format!("{}{:0.3}h", sign, hours)
+        format!("{sign}{hours:0.3}h")
     } else if abs_micros >= 60.0 * 1_000_000.0 {
         let mins = abs_micros / (60.0 * 1_000_000.0);
-        format!("{}{:0.3}m", sign, mins)
+        format!("{sign}{mins:0.3}m")
     } else if abs_micros >= 1_000_000.0 {
         let secs = abs_micros / 1_000_000.0;
-        format!("{}{:0.3}s", sign, secs)
+        format!("{sign}{secs:0.3}s")
     } else if abs_micros >= 1_000.0 {
         let ms = abs_micros / 1_000.0;
-        format!("{}{:0.3}ms", sign, ms)
+        format!("{sign}{ms:0.3}ms")
     } else {
-        format!("{}{:0.0}µs", sign, abs_micros)
+        format!("{sign}{abs_micros:0.0}µs")
     }
 }
 

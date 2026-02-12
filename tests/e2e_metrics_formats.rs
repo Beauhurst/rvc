@@ -20,7 +20,7 @@ fn infer_summary_headers(refs: &[String], deltas: bool) -> Vec<String> {
             if refs.len() == 2 {
                 headers.push("Δ".to_string());
             } else {
-                headers.push(format!("{}.Δ", r));
+                headers.push(format!("{r}.Δ"));
             }
         }
     }
@@ -42,7 +42,7 @@ fn infer_data_headers(
                     if refs.len() == 2 {
                         headers.push("Δ".to_string());
                     } else {
-                        headers.push(format!("{}.Δ", r));
+                        headers.push(format!("{r}.Δ"));
                     }
                 }
             }
@@ -69,12 +69,12 @@ fn infer_data_headers(
             for c in cols {
                 headers.push(format!("{}.{}", refs[0], c));
                 for r in refs.iter().skip(1) {
-                    headers.push(format!("{}.{}", r, c));
+                    headers.push(format!("{r}.{c}"));
                     if deltas {
                         if refs.len() == 2 {
-                            headers.push(format!("Δ({})", c));
+                            headers.push(format!("Δ({c})"));
                         } else {
-                            headers.push(format!("{}.Δ({})", r, c));
+                            headers.push(format!("{r}.Δ({c})"));
                         }
                     }
                 }
@@ -94,12 +94,12 @@ fn infer_data_headers(
             for c in cols {
                 headers.push(format!("{}.{}", refs[0], c));
                 for r in refs.iter().skip(1) {
-                    headers.push(format!("{}.{}", r, c));
+                    headers.push(format!("{r}.{c}"));
                     if deltas {
                         if refs.len() == 2 {
-                            headers.push(format!("Δ({})", c));
+                            headers.push(format!("Δ({c})"));
                         } else {
-                            headers.push(format!("{}.Δ({})", r, c));
+                            headers.push(format!("{r}.Δ({c})"));
                         }
                     }
                 }
@@ -226,13 +226,13 @@ fn flatten_timeseries_rows_for_render(
                         if let Some(inner) = k.strip_prefix("Δ(").and_then(|x| x.strip_suffix(')'))
                         {
                             let key = if refs.len() == 2 {
-                                format!("Δ({})", inner)
+                                format!("Δ({inner})")
                             } else {
-                                format!("{}.Δ({})", r, inner)
+                                format!("{r}.Δ({inner})")
                             };
                             out.insert(key, serde_json::Value::String(s));
                         } else {
-                            out.insert(format!("{}.{}", r, k), serde_json::Value::String(s));
+                            out.insert(format!("{r}.{k}"), serde_json::Value::String(s));
                         }
                     }
                 }
@@ -274,13 +274,13 @@ fn flatten_timeseries_summary_for_render(
                 ),
             );
             if let Some(delta) = ref_obj
-                .get(&format!("Δ({})", field))
+                .get(&format!("Δ({field})"))
                 .and_then(|v| v.as_str())
             {
                 let key = if refs.len() == 2 {
                     "Δ".to_string()
                 } else {
-                    format!("{}.Δ", r)
+                    format!("{r}.Δ")
                 };
                 row.insert(key, serde_json::Value::String(delta.to_string()));
             }
@@ -338,13 +338,13 @@ fn flatten_flat_values_for_render(
                 row.insert(r.clone(), serde_json::Value::String(value));
 
                 if let Some(delta) = ref_obj
-                    .get(&format!("Δ({})", field))
+                    .get(&format!("Δ({field})"))
                     .and_then(|v| v.as_str())
                 {
                     let header = if refs.len() == 2 {
-                        format!("Δ({})", field)
+                        format!("Δ({field})")
                     } else {
-                        format!("{}.Δ({})", r, field)
+                        format!("{r}.Δ({field})")
                     };
                     row.insert(header, serde_json::Value::String(delta.to_string()));
                 }
@@ -442,13 +442,13 @@ fn reconstruct_diff_from_structured(
             };
 
             let title = if let Some(sfx) = selector_suffix {
-                format!("{}:{}:{}", step, metric, sfx)
+                format!("{step}:{metric}:{sfx}")
             } else {
-                format!("{}:{}", step, metric)
+                format!("{step}:{metric}")
             };
 
             if markdown {
-                let mut block = format!("### {}\n\n", title);
+                let mut block = format!("### {title}\n\n");
                 if let Some(summary) = summary_rows.as_ref() {
                     let summary_headers = infer_summary_headers(&metric_refs, deltas);
                     block.push_str(&render_markdown_table(&summary_headers, summary));
@@ -457,7 +457,7 @@ fn reconstruct_diff_from_structured(
                 block.push_str(&render_markdown_table(&headers, &rows));
                 md_blocks.push(block);
             } else {
-                out.push_str(&format!("{}\n", title));
+                out.push_str(&format!("{title}\n"));
                 if let Some(summary) = summary_rows.as_ref() {
                     let summary_headers = infer_summary_headers(&metric_refs, deltas);
                     out.push_str(&render_plain_table(&summary_headers, summary));
@@ -1089,7 +1089,7 @@ fn timeseries_multi_ref_diff_yaml_uses_object_rows() {
     assert!(first.keys().any(|k| k.as_str() == Some("Δt")), "{out}");
 
     let v2 = first
-        .get(&serde_yaml::Value::String("v2".to_string()))
+        .get(serde_yaml::Value::String("v2".to_string()))
         .and_then(|v| v.as_mapping())
         .expect("v2 mapping");
     assert!(v2.keys().any(|k| k.as_str() == Some("n")), "{out}");

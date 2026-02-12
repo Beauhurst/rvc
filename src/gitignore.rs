@@ -151,8 +151,7 @@ mod tests {
     #[test]
     fn test_splice_replaces_existing_section() {
         let existing = format!(
-            "*.log\n{}\n/old/path\n{}\nother_stuff\n",
-            BEGIN_MARKER, END_MARKER
+            "*.log\n{BEGIN_MARKER}\n/old/path\n{END_MARKER}\nother_stuff\n"
         );
 
         let mut paths = BTreeSet::new();

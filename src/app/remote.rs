@@ -20,7 +20,19 @@ use crate::remote::{
 struct RemoteConfig {
     bucket_name: String,
     prefix: String,
-    bucket: Box<s3::Bucket>,
+    bucket: s3::Bucket,
+}
+
+/// Shared options for cache transfer commands (push/pull).
+pub struct TransferOpts<'a> {
+    pub config_path: &'a str,
+    pub lock_path: &'a Path,
+    pub base_dir: &'a Path,
+    pub dry_run: bool,
+    pub verbose: bool,
+    pub steps: &'a [String],
+    pub jobs: usize,
+    pub force: bool,
 }
 
 #[derive(Default, Clone)]
@@ -62,8 +74,7 @@ fn parse_selectors(tokens: &[String]) -> Result<Vec<Selector>> {
             },
             _ => {
                 bail!(
-                    "Invalid selector '{}'. Use one of: step, step.input, step.output, step.input.NAME, step.output.NAME",
-                    token
+                    "Invalid selector '{token}'. Use one of: step, step.input, step.output, step.input.NAME, step.output.NAME"
                 )
             }
         };
@@ -166,7 +177,7 @@ async fn create_remote(
     let resolved = provider
         .provide_credentials()
         .await
-        .map_err(|e| anyhow::anyhow!("Failed to resolve AWS credentials: {}", e))?;
+        .map_err(|e| anyhow::anyhow!("Failed to resolve AWS credentials: {e}"))?;
 
     let credentials = Credentials::new(
         Some(resolved.access_key_id()),
@@ -175,7 +186,7 @@ async fn create_remote(
         resolved.session_token(),
         None,
     )
-    .map_err(|e| anyhow::anyhow!("Failed to build S3 credentials: {}", e))?;
+    .map_err(|e| anyhow::anyhow!("Failed to build S3 credentials: {e}"))?;
 
     let endpoint = cli_endpoint
         .as_deref()
@@ -202,11 +213,11 @@ async fn create_remote(
     } else {
         region_name
             .parse()
-            .map_err(|e| anyhow::anyhow!("Invalid AWS region '{}': {}", region_name, e))?
+            .map_err(|e| anyhow::anyhow!("Invalid AWS region '{region_name}': {e}"))?
     };
 
     let bucket = s3::Bucket::new(&bucket_name, region, credentials)
-        .map_err(|e| anyhow::anyhow!("Failed to create S3 client: {}", e))?;
+        .map_err(|e| anyhow::anyhow!("Failed to create S3 client: {e}"))?;
 
     let bucket = if endpoint.is_some() {
         bucket.with_path_style()
@@ -217,7 +228,7 @@ async fn create_remote(
     Ok(RemoteConfig {
         bucket_name,
         prefix,
-        bucket,
+        bucket: *bucket,
     })
 }
 
@@ -285,7 +296,7 @@ async fn verify_bucket_access(rc: &RemoteConfig) -> Result<()> {
                     rc.bucket.region(),
                 )
             };
-            bail!("{}", hint)
+            bail!("{hint}")
         }
     }
 }
@@ -303,18 +314,10 @@ fn print_connection_info(rc: &RemoteConfig) {
 }
 
 /// Run `rvc push`: upload cache files for the current lock to remote storage.
-pub async fn run_push(
-    config_path: &str,
-    lock_path: &Path,
-    base_dir: &Path,
-    dry_run: bool,
-    verbose: bool,
-    steps: &[String],
-    jobs: usize,
-    force: bool,
-) -> Result<()> {
+pub async fn run_push(opts: &TransferOpts<'_>) -> Result<()> {
+    let TransferOpts { config_path, lock_path, base_dir, dry_run, verbose, steps, jobs, force } = *opts;
     let config = RvcConfig::load(Path::new(config_path))
-        .with_context(|| format!("Failed to load {}", config_path))?;
+        .with_context(|| format!("Failed to load {config_path}"))?;
 
     let lock = RvcLock::load(lock_path).with_context(|| "Failed to load rvc.lock")?;
     if lock.steps.is_empty() {
@@ -409,7 +412,7 @@ pub async fn run_push(
         to_push.len(),
         display.cyan(),
         if skipped > 0 {
-            format!(" ({} already pushed)", skipped)
+            format!(" ({skipped} already pushed)")
         } else {
             String::new()
         }
@@ -481,7 +484,7 @@ pub async fn run_push(
             let response = bucket
                 .put_object(&key, &content)
                 .await
-                .map_err(|e| anyhow::anyhow!("PUT s3://{}/{}: {}", bucket_name, key, e))?;
+                .map_err(|e| anyhow::anyhow!("PUT s3://{bucket_name}/{key}: {e}"))?;
 
             if response.status_code() >= 300 {
                 bail!(
@@ -563,18 +566,10 @@ pub async fn run_push(
 }
 
 /// Run `rvc pull`: download cache files from remote storage and restore to workspace.
-pub async fn run_pull(
-    config_path: &str,
-    lock_path: &Path,
-    base_dir: &Path,
-    dry_run: bool,
-    verbose: bool,
-    steps: &[String],
-    jobs: usize,
-    force: bool,
-) -> Result<()> {
+pub async fn run_pull(opts: &TransferOpts<'_>) -> Result<()> {
+    let TransferOpts { config_path, lock_path, base_dir, dry_run, verbose, steps, jobs, force } = *opts;
     let config = RvcConfig::load(Path::new(config_path))
-        .with_context(|| format!("Failed to load {}", config_path))?;
+        .with_context(|| format!("Failed to load {config_path}"))?;
 
     let lock = RvcLock::load(lock_path).with_context(|| "Failed to load rvc.lock")?;
     if lock.steps.is_empty() {
@@ -632,12 +627,12 @@ pub async fn run_pull(
             let size_text = size_hint_for(&rel, &ref_map)
                 .map(format_size)
                 .or_else(|| {
-                    std::fs::metadata(&cache_dir.join(&rel))
+                    std::fs::metadata(cache_dir.join(&rel))
                         .ok()
                         .map(|m| format_size(m.len()))
                 })
                 .unwrap_or_else(|| "?".to_string());
-            let stats = format!("({})", size_text);
+            let stats = format!("({size_text})");
             let s3_uri = format!("s3://{}/{}", remote.bucket_name, key);
             print_transfer_item(
                 &format!("{}", "would pull".dimmed()),
@@ -653,7 +648,7 @@ pub async fn run_pull(
         if !restored.is_empty() {
             println!("\nWould restore:");
             for r in &restored {
-                println!("  {}", r);
+                println!("  {r}");
             }
         }
         return Ok(());
@@ -662,17 +657,19 @@ pub async fn run_pull(
     // Verify bucket is reachable before starting transfers
     verify_bucket_access(&remote).await?;
 
-    let bucket = Arc::new(remote.bucket);
+    let s3ctx = S3Ctx {
+        cache_dir: cache_dir.clone(),
+        bucket_name: remote.bucket_name.clone(),
+        prefix: remote.prefix.clone(),
+        bucket: Arc::new(remote.bucket),
+        jobs,
+        verbose,
+    };
 
     // Phase 1: For each hash, probe remote for file or manifest, download whichever exists.
     let phase1 = probe_and_download(
         &hashes.iter().cloned().collect::<Vec<_>>(),
-        &cache_dir,
-        &remote.bucket_name,
-        &remote.prefix,
-        &bucket,
-        jobs,
-        verbose,
+        &s3ctx,
         force,
         &ref_map,
     )
@@ -706,12 +703,7 @@ pub async fn run_pull(
                 .iter()
                 .map(|h| cache_rel_file(h))
                 .collect::<Vec<_>>(),
-            &cache_dir,
-            &remote.bucket_name,
-            &remote.prefix,
-            &bucket,
-            jobs,
-            verbose,
+            &s3ctx,
             &ref_map_nested,
         )
         .await?;
@@ -799,7 +791,7 @@ pub fn run_cache_status(
     yaml: bool,
 ) -> Result<()> {
     let config = RvcConfig::load(Path::new(config_path))
-        .with_context(|| format!("Failed to load {}", config_path))?;
+        .with_context(|| format!("Failed to load {config_path}"))?;
     let lock = RvcLock::load(lock_path).with_context(|| "Failed to load rvc.lock")?;
 
     let cache_dir = base_dir.join(".rvc").join("cache");
@@ -838,7 +830,7 @@ pub fn run_cache_status(
 
                 let cache_rel = cache_rel_for_hash(&cache_dir, &file_lock.hash);
                 let cache_path = if is_cached {
-                    cache_rel.as_ref().map(|rel| format!(".rvc/cache/{}", rel))
+                    cache_rel.as_ref().map(|rel| format!(".rvc/cache/{rel}"))
                 } else {
                     None
                 };
@@ -939,7 +931,7 @@ pub fn run_cache_status(
                             let member_pushed = is_file_pushed(&cache_dir, &member_hash);
 
                             let member_cache = if member_cached {
-                                Some(format!(".rvc/cache/{}", member_cache_rel))
+                                Some(format!(".rvc/cache/{member_cache_rel}"))
                             } else {
                                 None
                             };
@@ -1028,7 +1020,7 @@ pub fn run_cache_status(
 
         let manifest = if a.manifest {
             if let Some(count) = a.manifest_files {
-                format!(" (manifest, {} files)", count)
+                format!(" (manifest, {count} files)")
             } else {
                 " (manifest)".to_string()
             }
@@ -1070,7 +1062,7 @@ pub fn run_cache_clean(
             for item in iter.flatten() {
                 let (branch, _) = item;
                 if let Some(name) = branch.name().ok().flatten() {
-                    refs.push(format!("refs/heads/{}", name));
+                    refs.push(format!("refs/heads/{name}"));
                 }
             }
         }
@@ -1078,7 +1070,7 @@ pub fn run_cache_clean(
     if !ignore_tags {
         if let Ok(tags) = repo.tag_names(None) {
             for name in tags.iter().flatten() {
-                refs.push(format!("refs/tags/{}", name));
+                refs.push(format!("refs/tags/{name}"));
             }
         }
     }
@@ -1118,7 +1110,7 @@ pub fn run_cache_clean(
             continue;
         }
 
-        let etag_path = cache_dir.join(format!("{}.etag", rel));
+        let etag_path = cache_dir.join(format!("{rel}.etag"));
         let has_etag = etag_path.exists();
 
         if !dry_run {
@@ -1138,7 +1130,7 @@ pub fn run_cache_clean(
     if verbose {
         println!("refs:");
         for r in &refs_scanned {
-            println!("  - {}", r);
+            println!("  - {r}");
         }
         if !deleted_entries.is_empty() {
             println!("delete:");
@@ -1194,7 +1186,7 @@ fn walk_cache_files_rec(base: &Path, dir: &Path, out: &mut Vec<String>) -> Resul
     for entry in
         std::fs::read_dir(dir).map_err(|e| anyhow::anyhow!("read_dir {}: {}", dir.display(), e))?
     {
-        let entry = entry.map_err(|e| anyhow::anyhow!("read_dir entry error: {}", e))?;
+        let entry = entry.map_err(|e| anyhow::anyhow!("read_dir entry error: {e}"))?;
         let path = entry.path();
         if path.is_dir() {
             walk_cache_files_rec(base, &path, out)?;
@@ -1235,20 +1227,25 @@ fn cache_rel_for_hash(cache_dir: &Path, hash: &str) -> Option<String> {
     }
 }
 
+/// S3 connection context for transfer operations.
+struct S3Ctx {
+    cache_dir: std::path::PathBuf,
+    bucket_name: String,
+    prefix: String,
+    bucket: Arc<s3::Bucket>,
+    jobs: usize,
+    verbose: bool,
+}
+
 /// Probe remote for each hash: try file first, then manifest. Download whichever exists.
 /// Returns count of downloaded files.
 async fn probe_and_download(
     hashes: &[String],
-    cache_dir: &Path,
-    bucket_name: &str,
-    prefix: &str,
-    bucket: &Arc<Box<s3::Bucket>>,
-    jobs: usize,
-    verbose: bool,
+    ctx: &S3Ctx,
     force: bool,
     ref_map: &DisplayMap,
 ) -> Result<usize> {
-    let semaphore = Arc::new(Semaphore::new(jobs));
+    let semaphore = Arc::new(Semaphore::new(ctx.jobs));
     let mut handles = Vec::new();
 
     for hash in hashes {
@@ -1256,19 +1253,19 @@ async fn probe_and_download(
         let manifest_rel = cache_rel_manifest(hash);
 
         // Skip if already cached (unless --force)
-        if !force && (cache_dir.join(&file_rel).exists() || cache_dir.join(&manifest_rel).exists())
+        if !force && (ctx.cache_dir.join(&file_rel).exists() || ctx.cache_dir.join(&manifest_rel).exists())
         {
-            if verbose {
+            if ctx.verbose {
                 println!("  {} {} (in cache)", "skip".dimmed(), file_rel);
             }
             continue;
         }
 
         let sem = Arc::clone(&semaphore);
-        let bucket = Arc::clone(bucket);
-        let cache_dir = cache_dir.to_path_buf();
-        let bucket_name = bucket_name.to_string();
-        let prefix = prefix.to_string();
+        let bucket = Arc::clone(&ctx.bucket);
+        let cache_dir = ctx.cache_dir.clone();
+        let bucket_name = ctx.bucket_name.clone();
+        let prefix = ctx.prefix.clone();
         let file_key = s3_key(&prefix, &file_rel);
         let manifest_key = s3_key(&prefix, &manifest_rel);
         let file_rel_owned = file_rel.clone();
@@ -1292,7 +1289,7 @@ async fn probe_and_download(
 
                     let etag = extract_etag(resp.headers());
                     if !etag.is_empty() {
-                        let s3_uri = format!("s3://{}/{}", bucket_name, file_key);
+                        let s3_uri = format!("s3://{bucket_name}/{file_key}");
                         let _ = write_etag(&cache_dir, &file_rel_owned, &s3_uri, &etag);
                     }
                     return Ok(Some((file_rel_owned, size, etag, manifest_count)));
@@ -1315,7 +1312,7 @@ async fn probe_and_download(
 
                     let etag = extract_etag(resp.headers());
                     if !etag.is_empty() {
-                        let s3_uri = format!("s3://{}/{}", bucket_name, manifest_key);
+                        let s3_uri = format!("s3://{bucket_name}/{manifest_key}");
                         let _ = write_etag(&cache_dir, &manifest_rel_owned, &s3_uri, &etag);
                     }
                     return Ok(Some((manifest_rel_owned, size, etag, manifest_count)));
@@ -1325,9 +1322,7 @@ async fn probe_and_download(
 
             // Neither exists on remote
             bail!(
-                "Not found on remote: s3://{}/{} (tried file and manifest)",
-                bucket_name,
-                file_key
+                "Not found on remote: s3://{bucket_name}/{file_key} (tried file and manifest)"
             );
         });
         handles.push(handle);
@@ -1339,9 +1334,9 @@ async fn probe_and_download(
     for handle in handles {
         match handle.await.with_context(|| "Transfer task panicked")? {
             Ok(Some((rel, size, etag, manifest_count))) => {
-                let key = s3_key(prefix, &rel);
+                let key = s3_key(&ctx.prefix, &rel);
                 let roles = roles_text(&rel, ref_map);
-                if !verbose && !is_top_level(&rel, ref_map) {
+                if !ctx.verbose && !is_top_level(&rel, ref_map) {
                     downloaded += 1;
                     continue;
                 }
@@ -1350,16 +1345,16 @@ async fn probe_and_download(
                 let effective_size = size_hint_for(&rel, ref_map).unwrap_or(size);
                 let stats = format_artifact_stats(effective_size, manifest_count);
 
-                let s3_uri = format!("s3://{}/{}", bucket_name, key);
+                let s3_uri = format!("s3://{}/{}", ctx.bucket_name, key);
                 let meta = format!("etag: {}", if etag.is_empty() { "-" } else { &etag });
                 print_transfer_item(
                     &format!("{}", "↓".green()),
                     &path,
                     &stats,
                     &roles,
-                    verbose,
-                    if verbose { Some(&s3_uri) } else { None },
-                    if verbose { Some(&meta) } else { None },
+                    ctx.verbose,
+                    if ctx.verbose { Some(&s3_uri) } else { None },
+                    if ctx.verbose { Some(&meta) } else { None },
                 );
                 downloaded += 1;
             }
@@ -1385,24 +1380,19 @@ async fn probe_and_download(
 /// Download specific cache files (by cache_rel path) from S3.
 async fn download_files(
     cache_rels: &[String],
-    cache_dir: &Path,
-    bucket_name: &str,
-    prefix: &str,
-    bucket: &Arc<Box<s3::Bucket>>,
-    jobs: usize,
-    verbose: bool,
+    ctx: &S3Ctx,
     ref_map: &DisplayMap,
 ) -> Result<()> {
-    let semaphore = Arc::new(Semaphore::new(jobs));
+    let semaphore = Arc::new(Semaphore::new(ctx.jobs));
     let mut handles = Vec::new();
 
     for cache_rel in cache_rels {
         let sem = Arc::clone(&semaphore);
-        let bucket = Arc::clone(bucket);
-        let cache_dir = cache_dir.to_path_buf();
-        let key = s3_key(prefix, cache_rel);
+        let bucket = Arc::clone(&ctx.bucket);
+        let cache_dir = ctx.cache_dir.clone();
+        let key = s3_key(&ctx.prefix, cache_rel);
         let cache_rel = cache_rel.clone();
-        let bucket_name = bucket_name.to_string();
+        let bucket_name = ctx.bucket_name.clone();
 
         let handle = tokio::spawn(async move {
             let _permit = sem.acquire().await.unwrap();
@@ -1410,7 +1400,7 @@ async fn download_files(
             let response = bucket
                 .get_object(&key)
                 .await
-                .map_err(|e| anyhow::anyhow!("GET s3://{}/{}: {}", bucket_name, key, e))?;
+                .map_err(|e| anyhow::anyhow!("GET s3://{bucket_name}/{key}: {e}"))?;
 
             if response.status_code() >= 300 {
                 bail!(
@@ -1433,7 +1423,7 @@ async fn download_files(
 
             let etag = extract_etag(response.headers());
             if !etag.is_empty() {
-                let s3_uri = format!("s3://{}/{}", bucket_name, key);
+                let s3_uri = format!("s3://{bucket_name}/{key}");
                 let _ = write_etag(&cache_dir, &cache_rel, &s3_uri, &etag);
             }
 
@@ -1446,9 +1436,9 @@ async fn download_files(
     for handle in handles {
         match handle.await.with_context(|| "Transfer task panicked")? {
             Ok((rel, size, etag, manifest_count)) => {
-                let key = s3_key(prefix, &rel);
+                let key = s3_key(&ctx.prefix, &rel);
                 let roles = roles_text(&rel, ref_map);
-                if !verbose && !is_top_level(&rel, ref_map) {
+                if !ctx.verbose && !is_top_level(&rel, ref_map) {
                     continue;
                 }
 
@@ -1456,16 +1446,16 @@ async fn download_files(
                 let effective_size = size_hint_for(&rel, ref_map).unwrap_or(size);
                 let stats = format_artifact_stats(effective_size, manifest_count);
 
-                let s3_uri = format!("s3://{}/{}", bucket_name, key);
+                let s3_uri = format!("s3://{}/{}", ctx.bucket_name, key);
                 let meta = format!("etag: {}", if etag.is_empty() { "-" } else { &etag });
                 print_transfer_item(
                     &format!("{}", "↓".green()),
                     &path,
                     &stats,
                     &roles,
-                    verbose,
-                    if verbose { Some(&s3_uri) } else { None },
-                    if verbose { Some(&meta) } else { None },
+                    ctx.verbose,
+                    if ctx.verbose { Some(&s3_uri) } else { None },
+                    if ctx.verbose { Some(&meta) } else { None },
                 );
             }
             Err(e) => {
@@ -1513,7 +1503,7 @@ fn build_display_map(lock: &RvcLock, selectors: &[Selector], cache_dir: &Path) -
                     continue;
                 }
 
-                let role = format!("{}.{}.{}", step_name, kind, name);
+                let role = format!("{step_name}.{kind}.{name}");
                 add_entry(
                     &file_lock.hash,
                     file_lock.path.clone(),
@@ -1562,7 +1552,7 @@ fn join_rel_path(base: &str, rel: &str) -> String {
     if base.is_empty() {
         rel.to_string()
     } else {
-        format!("{}/{}", base, rel)
+        format!("{base}/{rel}")
     }
 }
 
@@ -1656,7 +1646,7 @@ fn is_file_pushed(cache_dir: &Path, hash: &str) -> bool {
         return false;
     }
     let file_rel = cache_rel_file(hash);
-    let etag_path = cache_dir.join(format!("{}.etag", file_rel));
+    let etag_path = cache_dir.join(format!("{file_rel}.etag"));
     etag_path.exists()
 }
 
@@ -1686,7 +1676,7 @@ fn is_manifest_cached(cache_dir: &Path, hash: &str) -> bool {
 fn is_manifest_pushed(cache_dir: &Path, hash: &str) -> bool {
     let manifest_rel = cache_rel_manifest(hash);
     let manifest_path = cache_dir.join(&manifest_rel);
-    let manifest_etag = cache_dir.join(format!("{}.etag", manifest_rel));
+    let manifest_etag = cache_dir.join(format!("{manifest_rel}.etag"));
 
     if !manifest_etag.exists() {
         return false;
@@ -1703,58 +1693,6 @@ fn is_manifest_pushed(cache_dir: &Path, hash: &str) -> bool {
     members
         .iter()
         .all(|(_, member_hash)| is_file_pushed(cache_dir, member_hash))
-}
-
-/// Get missing member hashes for a manifest (for pull operations).
-#[allow(dead_code)]
-fn get_manifest_missing_members(cache_dir: &Path, hash: &str) -> Vec<String> {
-    let manifest_rel = cache_rel_manifest(hash);
-    let manifest_path = cache_dir.join(&manifest_rel);
-
-    let Ok(content) = std::fs::read(&manifest_path) else {
-        return Vec::new();
-    };
-
-    let Some(members) = manifest_members(&manifest_rel, &content) else {
-        return Vec::new();
-    };
-
-    members
-        .into_iter()
-        .filter_map(|(_, member_hash)| {
-            if !is_file_cached(cache_dir, &member_hash) {
-                Some(member_hash)
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
-/// Get unpushed member hashes for a manifest (for push operations).
-#[allow(dead_code)]
-fn get_manifest_unpushed_members(cache_dir: &Path, hash: &str) -> Vec<String> {
-    let manifest_rel = cache_rel_manifest(hash);
-    let manifest_path = cache_dir.join(&manifest_rel);
-
-    let Ok(content) = std::fs::read(&manifest_path) else {
-        return Vec::new();
-    };
-
-    let Some(members) = manifest_members(&manifest_rel, &content) else {
-        return Vec::new();
-    };
-
-    members
-        .into_iter()
-        .filter_map(|(_, member_hash)| {
-            if is_file_cached(cache_dir, &member_hash) && !is_file_pushed(cache_dir, &member_hash) {
-                Some(member_hash)
-            } else {
-                None
-            }
-        })
-        .collect()
 }
 
 /// Determine if artifact (file or manifest) is cached.
@@ -1810,18 +1748,18 @@ fn print_transfer_item(
     meta: Option<&str>,
 ) {
     if verbose {
-        println!("  {} {} {}", label, path, stats);
+        println!("  {label} {path} {stats}");
         if !roles.is_empty() {
-            println!("      roles: {}", roles);
+            println!("      roles: {roles}");
         }
         if let Some(uri) = s3_uri {
-            println!("      s3: {}", uri);
+            println!("      s3: {uri}");
         }
         if let Some(extra) = meta {
-            println!("      {}", extra);
+            println!("      {extra}");
         }
     } else {
-        println!("  {} {} {}", label, path, stats);
+        println!("  {label} {path} {stats}");
     }
 }
 
@@ -1991,7 +1929,7 @@ fn format_size(bytes: u64) -> String {
     } else if bytes >= KB {
         format!("{:.1}KB", bytes as f64 / KB as f64)
     } else {
-        format!("{}B", bytes)
+        format!("{bytes}B")
     }
 }
 

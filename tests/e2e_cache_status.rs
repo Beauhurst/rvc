@@ -31,8 +31,7 @@ fn setup_pipeline(root: &std::path::Path, with_remote: bool) {
         ""
     };
     let yaml = format!(
-        "{}steps:\n  split:\n    cmd: |\n      mkdir -p data/split\n      echo a > data/split/a.txt\n      echo b > data/split/b.txt\n    outputs:\n      SPLIT_DIR: data/split\n\n  report:\n    cmd: echo ok\n    inputs:\n      SPLIT_DIR: data/split\n",
-        settings
+        "{settings}steps:\n  split:\n    cmd: |\n      mkdir -p data/split\n      echo a > data/split/a.txt\n      echo b > data/split/b.txt\n    outputs:\n      SPLIT_DIR: data/split\n\n  report:\n    cmd: echo ok\n    inputs:\n      SPLIT_DIR: data/split\n"
     );
     write_file(root, "rvc.yaml", &yaml);
     let (ok, out) = run_rvc(root, &["run"]);
@@ -86,33 +85,33 @@ fn e2e_cache_status_pushed_false_then_true() {
     for line in lock_content.lines().filter(|l| l.contains("hash:")) {
         let hash = line.split("hash:").nth(1).unwrap().trim();
         let prefix = &hash[..2];
-        let file_rel = format!("{}/{}", prefix, hash);
-        let manifest_rel = format!("{}/{}.manifest", prefix, hash);
+        let file_rel = format!("{prefix}/{hash}");
+        let manifest_rel = format!("{prefix}/{hash}.manifest");
         let cache_root = root.join(".rvc/cache");
 
         if cache_root.join(&manifest_rel).exists() {
-            let manifest_uri = format!("s3://bucket/prefix/cache/{}", manifest_rel);
+            let manifest_uri = format!("s3://bucket/prefix/cache/{manifest_rel}");
             std::fs::write(
-                cache_root.join(format!("{}.etag", manifest_rel)),
-                format!("{}\tetag", manifest_uri),
+                cache_root.join(format!("{manifest_rel}.etag")),
+                format!("{manifest_uri}\tetag"),
             )
             .unwrap();
 
             let content = std::fs::read_to_string(cache_root.join(&manifest_rel)).unwrap();
             for sub_hash in content.lines().filter_map(|l| l.split('\t').nth(1)) {
                 let rel = format!("{}/{}", &sub_hash[..2], sub_hash);
-                let uri = format!("s3://bucket/prefix/cache/{}", rel);
+                let uri = format!("s3://bucket/prefix/cache/{rel}");
                 std::fs::write(
-                    cache_root.join(format!("{}.etag", rel)),
-                    format!("{}\tetag", uri),
+                    cache_root.join(format!("{rel}.etag")),
+                    format!("{uri}\tetag"),
                 )
                 .unwrap();
             }
         } else if cache_root.join(&file_rel).exists() {
-            let s3_uri = format!("s3://bucket/prefix/cache/{}", file_rel);
+            let s3_uri = format!("s3://bucket/prefix/cache/{file_rel}");
             std::fs::write(
-                cache_root.join(format!("{}.etag", file_rel)),
-                format!("{}\tetag", s3_uri),
+                cache_root.join(format!("{file_rel}.etag")),
+                format!("{s3_uri}\tetag"),
             )
             .unwrap();
         }

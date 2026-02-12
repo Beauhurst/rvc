@@ -26,7 +26,7 @@ fn compute_delta(base: &MetricValue, current: &MetricValue) -> String {
         return format!("{:+}", c - b);
     }
     match delta_f64(base, current) {
-        Some(d) => format!("{:+.4}", d),
+        Some(d) => format!("{d:+.4}"),
         None => String::new(),
     }
 }
@@ -116,7 +116,7 @@ pub fn build_resampled_multi<'a>(
         } else if duration_max > 0 {
             format_timedelta(delta)
         } else {
-            format!("+{}pt", i)
+            format!("+{i}pt")
         };
 
         out.push((time_label, aligned));
