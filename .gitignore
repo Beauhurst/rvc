@@ -3,3 +3,7 @@
 target/
 
 .envrc
+
+dist/
+.venv
+.mypy_cache

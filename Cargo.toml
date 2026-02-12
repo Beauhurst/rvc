@@ -1,9 +1,11 @@
 [package]
 name = "rvc"
-version = "0.1.0"
+version = "2026.2.0-dev0"
 edition = "2021"
-description = "Rust Version Control - A CLI tool for data pipeline management, compatible with DVC"
+description = "A pipeline runner and metric tracker for ML workflows, inspired by DVC"
 license = "MIT"
+repository = "https://github.com/Beauhurst/rvc"
+readme = "README.md"
 
 [dependencies]
 # CLI
@@ -37,7 +39,9 @@ chrono = "0.4.43"
 tabled = "0.20.0"
 git2 = "0.20.4"
 reflink-copy = "0.1.28"
-rust-s3 = { version = "0.37", default-features = false, features = ["tokio-rustls-tls"] }
+rust-s3 = { version = "0.37", default-features = false, features = [
+    "tokio-rustls-tls",
+] }
 aws-config = "=0.55.3"
 aws-credential-types = "=0.55.3"
 aws-types = "=0.55.3"

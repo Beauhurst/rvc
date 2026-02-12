@@ -31,7 +31,7 @@ analyze:STATS
 
 DVC had a great insight: managing ML workflows alongside git. Because git already tracks code, you can track data versions too - the lockfile acts as a signature for the state of the pipeline at any commit. RVC leans into that.
 
-**Experiments are branches.** DVC's experiment management system (`dvc exp`) is too complex for what I need. RVC assumes each experiment is a branch. You change code, data, or parameters in a branch, run the pipeline, and the lockfile + metrics get committed alongside everything else. Instead of focusing on tracking inputs, RVC focuses on being able to track and compare *metrics* across branches. It understands three metric shapes natively - flat key-values, timeseries, and histograms - and can diff and plot them in detail across any set of git refs.
+**Experiments are branches.** DVC's experiment management system (`dvc exp`) is too complex for what I need. RVC assumes each experiment is a branch. You change code, data, or parameters in a branch, run the pipeline, and the lockfile + metrics get committed alongside everything else. Instead of focusing on tracking inputs, RVC focuses on being able to track and compare _metrics_ across branches. It understands three metric shapes natively - flat key-values, timeseries, and histograms - and can diff and plot them in detail across any set of git refs.
 
 **Simpler step communication.** DVC's insight of tracking DAG dependencies via inputs and outputs is the right idea, but the stage description is too verbose and communication with steps is broken - you end up writing argument-parsing boilerplate in every script. RVC makes writing steps more comfortable: variables can be interpolated anywhere in the config, and inputs, outputs, params, metrics, and dependencies are all named and passed to steps as environment variables. Your Python script just reads `os.environ["MODEL"]`. You can use `pydantic-settings` or any other env-based config pattern with zero friction. All of this is language-agnostic.
 
@@ -63,14 +63,33 @@ DVC had a great insight: managing ML workflows alongside git. Because git alread
 
 ## Install
 
+### From source (pip / pipx)
+
+RVC is distributed as a Python wheel containing the compiled Rust binary. Install it with pip or pipx:
+
 ```sh
-git clone <repository-url>
-cd rvc
-cargo build --release
-cp target/release/rvc /usr/local/bin/
+pip install rvc
 ```
 
-Requires Rust 1.70+.
+### Development
+
+Requires Rust 1.70+ and [uv](https://docs.astral.sh/uv/).
+
+```sh
+git clone git@github.com:Beauhurst/rvc.git
+cd rvc
+just dev        # compile and install into the local venv
+uv run rvc --version
+```
+
+`just dev` runs `maturin develop --release`, which compiles the Rust binary and installs it into the project's virtual environment. After that, `uv run rvc` uses the already-built binary without recompiling.
+
+Other useful recipes:
+
+```sh
+just             # run CI checks (clippy + tests)
+just build       # build a distributable wheel in dist/
+```
 
 ## Quick Start
 
@@ -600,7 +619,7 @@ delete:
 cache clean: scanned 5 refs, would delete 3 files, 142.3MB, remaining 1.8GB
 ```
 
-### Selectors
+### Cache with Selectors
 
 All cache commands support fine-grained selectors:
 
@@ -918,7 +937,7 @@ analyze:AGE_HIST_JSON (histogram)
 
 If both `bin` (a label) and `bin_start`/`bin_end` (range boundaries) are present, `bin` is used as the display label. CSV with a `bin` column using range syntax (`0..10`) is also recognised.
 
-### Selectors
+### Metrics with Selectors
 
 Metrics can be narrowed using the `step:metric:field` selector pattern:
 
@@ -1290,7 +1309,7 @@ When diffing, all refs appear as separate series in timeseries/histogram charts,
 
 `rvc plots` writes to a fixed `plots/` directory next to `rvc.yaml` (and auto-adds `/plots` to the RVC-managed `.gitignore` block):
 
-```
+```sh
 <dir-with-rvc.yaml>/plots/
   index.html          # self-contained interactive page
   specs/              # individual Vega-Lite specs (copy-paste into editors)

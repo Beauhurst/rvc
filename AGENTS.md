@@ -4,6 +4,21 @@
 
 This repo contains the RVC CLI for managing data pipeline steps, their dependencies, and cached outputs. The tool is written in Rust and uses YAML configuration (`rvc.yaml`) plus a lockfile (`rvc.lock`) to track state.
 
+## Think Before writing code
+
+- ask for clarifications before making assumptions
+- always pick the simplest approach
+- once a strategy is established, consider whether there is a simpler way
+- prefer fewer, simple changes
+- write tests that encode the behaviour first, your approach should make the tests succeed
+
+## After writing code
+
+- stop, think whether a simpler approach is now clear
+- if it can be rewritten in a simpler way, do it
+- check the original instructions and ensure you are only making changes according to your instructions, don't improve adjacent code
+- cleanup after yourself, delete unused variables, functions, code paths
+
 ## Style Guidelines
 
 - Keep code simple, explicit, and legible.
@@ -28,11 +43,28 @@ This repo contains the RVC CLI for managing data pipeline steps, their dependenc
 
 ## Workflow
 
-- When in agent mode, always compile the final result so that we can use it right away
+- When in agent mode, always compile the final result so that we can use it right away.
 
-## Simplicity & Coherence Rules
+## Build & Development Commands
 
-These rules exist to keep the codebase from drifting into accidental complexity. Every change should be checked against them.
+This is a Rust project distributed as a Python wheel via maturin. Use `just` recipes for all common tasks.
+
+- **`just dev`** — compile and install the binary into the local venv (`maturin develop --release`). Run this once after cloning or after code changes. After this, `uv run rvc` uses the installed binary without recompiling.
+- **`just`** (default) — run all CI checks: clippy + tests.
+- **`just check`** — run `cargo clippy --all-targets -- -D warnings`.
+- **`just test`** — run `cargo test`.
+- **`just build`** — build a distributable wheel in `dist/` via `maturin build --release`.
+
+Do **not** use bare `cargo build` for release artefacts — the wheel is the distribution mechanism. `cargo build` / `cargo clippy` / `cargo test` are fine for development iteration, but `just dev` is needed to make `uv run rvc` work.
+
+Do **not** use `uv run rvc` to test changes without running `just dev` first — `uv run` will trigger a full maturin rebuild on every invocation otherwise.
+
+### Versioning
+
+The project uses calendar versioning (`YYYY.MM.num[-devN]`). Versions are bumped simultaneously in `Cargo.toml` and `pyproject.toml` via `bump-my-version`.
+
+- **`just pre-release`** — bump the dev version (`dev0 → dev1`, or create a new dev version from a stable release).
+- **`just release`** — promote to stable (drop the `-dev` suffix), or bump `num` if already stable.
 
 ### Use libraries for solved problems
 
