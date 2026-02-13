@@ -35,6 +35,41 @@ This repo contains the RVC CLI for managing data pipeline steps, their dependenc
 - Tests live in `tests/` and must be self-contained: generate any data they need locally, never fetch from the network or depend on external services.
 - Tests must never open external UI apps (browser windows, GUI tools). Use environment guards (e.g. `RVC_NO_OPEN=1`) in test command helpers.
 
+### Test file organisation
+
+Test files are organised by **behavioural domain**, not by CLI command. A test belongs in the file that matches the invariant it verifies, regardless of which subcommand (`run`, `status`, `dag`) is used to observe it.
+
+Current file layout and ownership:
+
+| File | Domain | What goes here |
+|---|---|---|
+| `e2e_dag_properties.rs` | DAG structure and execution | Graph topology, staleness triggers, upstream propagation, content-addressed skipping, error handling & partial state, target filtering & scope, dry run, execution scheduling (parallel/sequential), DAG rendering, caching behaviour |
+| `e2e_cli_app.rs` | CLI flag handling | Argument validation, mutually-exclusive flag rejection, basic smoke tests that multiple commands work together |
+| `e2e_metrics.rs` | Metric parsing & display | Metric format detection, label filters, edge cases in metric rendering |
+| `e2e_metrics_formats.rs` | Metric output formats | Plain/JSON/YAML/markdown output for metrics and diffs |
+| `e2e_metrics_jsonschema.rs` | Metric schema validation | JSON/YAML output conforms to published schemas |
+| `e2e_hist_timeseries_formatting.rs` | Histogram & timeseries formatting | Summary views, resampling, diff formatting for these metric kinds |
+| `e2e_plots.rs` | Plot generation | Vega-Lite specs, HTML output, live mode, template structure |
+| `e2e_status_format.rs` | Status output formats | JSON/YAML/plain status rendering, pushed state, symbols |
+| `e2e_cache_status.rs` | Cache status reporting | Cache status JSON schema, selectors, manifest expansion, pushed state |
+| `e2e_cache_clean.rs` | Cache cleanup | Dry run, ref-aware retention, verbose output |
+| `e2e_remote.rs` | Remote push/pull | S3 interaction, etag handling, selectors, dry run |
+| `e2e_git_diff.rs` | Git ref diffing | Default targets, branch detection, nested config paths |
+
+Rules for placing and maintaining tests:
+
+1. **Place by invariant, not by command.** A test that verifies "changing an input makes downstream stale" belongs in `e2e_dag_properties.rs` even though it uses `rvc status` to observe the result.
+
+2. **Don't scatter related tests.** If a behaviour is already covered in a file, add new edge cases for that behaviour to the same file, in the same section. Don't create a new file for a variant of an existing concern.
+
+3. **Keep `e2e_dag_properties.rs` sections stable.** New DAG-related tests should be added to the appropriate numbered section (see the file header for the section index). Add a new section only when the concern is genuinely distinct from all existing ones.
+
+4. **Keep `e2e_cli_app.rs` minimal.** It should only contain tests about CLI argument parsing and flag validation. If a test exercises pipeline behaviour, it belongs in `e2e_dag_properties.rs` even if the trigger is a CLI flag like `--force` or `--no-parallel`.
+
+5. **One test, one invariant.** Each test should verify a single behavioural property. Avoid "kitchen sink" tests that check five unrelated things in sequence — they make failures hard to diagnose and the test name meaningless.
+
+6. **Name tests by what they prove.** Use `dag_<property>` for DAG tests (e.g. `dag_staleness_param_changed`, `dag_rerun_same_output_skips_downstream`). The name should describe the expected behaviour, not the setup.
+
 ## Examples
 
 - Standalone example pipelines live in `example/` (e.g. `example/basic/`, `example/titanic/`).
