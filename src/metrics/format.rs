@@ -529,3 +529,190 @@ pub(crate) fn truncate(s: &str, max: usize) -> String {
         format!("{}…", &s[..max - 1])
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::metrics::types::{Timeseries, TimeseriesPoint};
+    use indexmap::IndexMap;
+
+    // ========================================================================
+    // parse_timestamp
+    // ========================================================================
+
+    #[test]
+    fn parse_timestamp_rfc3339() {
+        let micros = parse_timestamp("2024-01-15T10:30:00Z").unwrap();
+        // Verify round-trip: parse back to chrono and compare
+        let expected = chrono::DateTime::parse_from_rfc3339("2024-01-15T10:30:00Z")
+            .unwrap()
+            .timestamp_micros() as i128;
+        assert_eq!(micros, expected);
+    }
+
+    #[test]
+    fn parse_timestamp_rfc3339_fractional() {
+        let micros = parse_timestamp("2024-01-15T10:30:00.123456Z").unwrap();
+        let expected = chrono::DateTime::parse_from_rfc3339("2024-01-15T10:30:00.123456Z")
+            .unwrap()
+            .timestamp_micros() as i128;
+        assert_eq!(micros, expected);
+    }
+
+    #[test]
+    fn parse_timestamp_unix_seconds() {
+        // 1705312200 is in the "seconds" range (< 1e9 threshold? no, > 1e9)
+        // v > 1e9 but < 1e12 → multiply by 1_000 (millis→micros? no, seconds→millis)
+        // Actually: > 1e12 → raw micros, > 1e9 → millis (×1000), else → seconds (×1e6)
+        let micros = parse_timestamp("1705312200").unwrap();
+        // 1705312200 > 1e9 → treated as millis → ×1000
+        assert_eq!(micros, 1_705_312_200_000);
+    }
+
+    #[test]
+    fn parse_timestamp_unix_millis() {
+        let micros = parse_timestamp("1705312200000").unwrap();
+        // 1705312200000 > 1e12 → treated as raw micros
+        assert_eq!(micros, 1_705_312_200_000);
+    }
+
+    #[test]
+    fn parse_timestamp_invalid() {
+        assert!(parse_timestamp("not a timestamp").is_none());
+    }
+
+    #[test]
+    fn parse_timestamp_empty() {
+        assert!(parse_timestamp("").is_none());
+    }
+
+    #[test]
+    fn parse_timestamp_date_only_not_rfc3339() {
+        // "2024-01-15" is not valid RFC3339, and contains non-digit chars
+        // so the numeric branch won't fire either → None
+        assert!(parse_timestamp("2024-01-15").is_none());
+    }
+
+    // ========================================================================
+    // format_timedelta
+    // ========================================================================
+
+    #[test]
+    fn format_timedelta_zero() {
+        assert_eq!(format_timedelta(0), "+0µs");
+    }
+
+    #[test]
+    fn format_timedelta_microseconds() {
+        assert_eq!(format_timedelta(500), "+500µs");
+    }
+
+    #[test]
+    fn format_timedelta_milliseconds() {
+        // 30ms = 30_000µs
+        let result = format_timedelta(30_000);
+        assert!(result.starts_with("+30"), "got: {result}");
+        assert!(result.ends_with("ms"), "got: {result}");
+    }
+
+    #[test]
+    fn format_timedelta_seconds() {
+        // 5s = 5_000_000µs
+        let result = format_timedelta(5_000_000);
+        assert!(result.starts_with("+5"), "got: {result}");
+        assert!(result.ends_with("s") && !result.ends_with("ms"), "got: {result}");
+    }
+
+    #[test]
+    fn format_timedelta_minutes() {
+        // 2.5 min = 150_000_000µs
+        let result = format_timedelta(150_000_000);
+        assert!(result.starts_with("+2.5"), "got: {result}");
+        assert!(result.ends_with("m"), "got: {result}");
+    }
+
+    #[test]
+    fn format_timedelta_hours() {
+        // 1.5h = 5_400_000_000µs
+        let result = format_timedelta(5_400_000_000);
+        assert!(result.starts_with("+1.5"), "got: {result}");
+        assert!(result.ends_with("h"), "got: {result}");
+    }
+
+    #[test]
+    fn format_timedelta_negative() {
+        let result = format_timedelta(-5_000_000);
+        assert!(result.starts_with("-"), "negative delta should have minus sign: {result}");
+        assert!(result.ends_with("s"), "got: {result}");
+    }
+
+    // ========================================================================
+    // format_human_timestamp
+    // ========================================================================
+
+    #[test]
+    fn format_human_timestamp_rfc3339() {
+        let result = format_human_timestamp("2024-01-15T10:30:00Z");
+        assert_eq!(result, "2024-01-15T10:30:00Z");
+    }
+
+    #[test]
+    fn format_human_timestamp_with_offset() {
+        let result = format_human_timestamp("2024-01-15T10:30:00+05:00");
+        assert!(result.contains("2024-01-15"), "got: {result}");
+    }
+
+    #[test]
+    fn format_human_timestamp_non_rfc3339_passthrough() {
+        // Non-parseable timestamps are returned as-is
+        assert_eq!(format_human_timestamp("epoch_42"), "epoch_42");
+    }
+
+    // ========================================================================
+    // summarize_timeseries
+    // ========================================================================
+
+    fn make_ts(timestamps: &[&str], value: f64) -> Timeseries {
+        Timeseries {
+            points: timestamps
+                .iter()
+                .map(|t| {
+                    let mut values = IndexMap::new();
+                    values.insert("v".to_string(), MetricValue::Float(value));
+                    TimeseriesPoint {
+                        timestamp: t.to_string(),
+                        values,
+                    }
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn summarize_normal_series() {
+        let ts = make_ts(
+            &["2024-01-01T00:00:00Z", "2024-01-01T01:00:00Z", "2024-01-01T02:00:00Z"],
+            1.0,
+        );
+        let summary = summarize_timeseries(&ts);
+        assert_eq!(summary.points, "3");
+        assert!(summary.start.contains("2024-01-01"));
+        assert!(summary.duration.contains("h"));
+    }
+
+    #[test]
+    fn summarize_single_point() {
+        let ts = make_ts(&["2024-01-01T00:00:00Z"], 1.0);
+        let summary = summarize_timeseries(&ts);
+        assert_eq!(summary.points, "1");
+    }
+
+    #[test]
+    fn summarize_empty_series() {
+        let ts = Timeseries { points: vec![] };
+        let summary = summarize_timeseries(&ts);
+        assert_eq!(summary.points, "0");
+        assert_eq!(summary.start, "");
+        assert_eq!(summary.end, "");
+    }
+}

@@ -4,8 +4,8 @@
 mod common;
 
 use common::{
-    commit_all, init_git, run_git, run_rvc, setup_flat_pipeline, setup_timeseries_pipeline,
-    write_file,
+    commit_all, init_git, run_git, run_rvc, setup_flat_pipeline, setup_hist_pipeline,
+    setup_timeseries_pipeline, write_file,
 };
 use std::path::Path;
 use tabled::builder::Builder;
@@ -1494,4 +1494,86 @@ fn multiple_format_flags_rejected() {
 
     let (ok, _) = run_rvc(td.path(), &["metrics", "--json", "--markdown"]);
     assert!(!ok, "should reject --json --markdown");
+}
+
+// ===========================================================================
+// Histogram single-ref output (plain, markdown, JSON, YAML)
+// ===========================================================================
+
+#[test]
+fn histogram_plain_output() {
+    let td = tempfile::TempDir::new().unwrap();
+    setup_hist_pipeline(td.path());
+
+    let (ok, out) = run_rvc(td.path(), &["metrics"]);
+    assert!(ok, "metrics plain failed:\n{out}");
+    // Should show bin labels and values
+    assert!(out.contains("0..10"), "expected bin label:\n{out}");
+    assert!(out.contains("10..20"), "expected bin label:\n{out}");
+    assert!(out.contains("count"), "expected column name:\n{out}");
+}
+
+#[test]
+fn histogram_markdown_output() {
+    let td = tempfile::TempDir::new().unwrap();
+    setup_hist_pipeline(td.path());
+
+    let (ok, out) = run_rvc(td.path(), &["metrics", "--markdown"]);
+    assert!(ok, "metrics markdown failed:\n{out}");
+    // Markdown table should have bin column and pipe separators
+    assert!(out.contains("| bin"), "expected markdown table header:\n{out}");
+    assert!(out.contains("0..10"), "expected bin label:\n{out}");
+    assert!(out.contains("count"), "expected column name:\n{out}");
+}
+
+#[test]
+fn histogram_json_output() {
+    let td = tempfile::TempDir::new().unwrap();
+    setup_hist_pipeline(td.path());
+
+    let (ok, out) = run_rvc(td.path(), &["metrics", "--json"]);
+    assert!(ok, "metrics json failed:\n{out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let hist = &v["steps"]["analyze"]["HIST"];
+    assert_eq!(hist["kind"], "histogram");
+    let values = hist["values"].as_array().unwrap();
+    assert!(!values.is_empty(), "histogram should have values");
+}
+
+#[test]
+fn histogram_yaml_output() {
+    let td = tempfile::TempDir::new().unwrap();
+    setup_hist_pipeline(td.path());
+
+    let (ok, out) = run_rvc(td.path(), &["metrics", "--yaml"]);
+    assert!(ok, "metrics yaml failed:\n{out}");
+    assert!(out.contains("kind: histogram"), "expected histogram kind:\n{out}");
+}
+
+// ===========================================================================
+// Plain text (unparseable) metric fallback
+// ===========================================================================
+
+#[test]
+fn text_metric_plain_output() {
+    let td = tempfile::TempDir::new().unwrap();
+    let root = td.path();
+
+    let yaml = r#"
+steps:
+  report:
+    cmd: |
+      echo "Model performance summary" > "$LOG"
+      echo "Everything looks good" >> "$LOG"
+    metrics:
+      LOG: report.txt
+"#;
+    write_file(root, "rvc.yaml", yaml);
+    let (ok, out) = run_rvc(root, &["run"]);
+    assert!(ok, "run failed:\n{out}");
+
+    let (ok, out) = run_rvc(root, &["metrics"]);
+    assert!(ok, "metrics failed:\n{out}");
+    // Plain text metrics are shown with the raw content
+    assert!(out.contains("Model performance summary"), "expected raw text:\n{out}");
 }

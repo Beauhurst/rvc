@@ -377,3 +377,287 @@ steps:
     assert_eq!(steps.len(), 1);
     assert_eq!(steps[0]["name"], "a");
 }
+
+// ---------------------------------------------------------------------------
+// --json status labels and detail for each staleness variant
+// ---------------------------------------------------------------------------
+
+/// Helper: get the status JSON for a single-step pipeline after running and
+/// applying a mutation.
+fn status_after_mutation(
+    yaml: &str,
+    setup: Option<&dyn Fn(&std::path::Path)>,
+    mutate: impl FnOnce(&std::path::Path, &str) -> String,
+) -> serde_json::Value {
+    let td = TempDir::new().unwrap();
+    let root = td.path();
+    write_file(root, "rvc.yaml", yaml);
+    if let Some(s) = setup {
+        s(root);
+    }
+    let (ok, out) = run_rvc(root, &["run"]);
+    assert!(ok, "initial run failed:\n{out}");
+    let yaml2 = mutate(root, yaml);
+    write_file(root, "rvc.yaml", &yaml2);
+    let (ok, out) = run_rvc(root, &["status", "--json"]);
+    assert!(ok, "status failed:\n{out}");
+    serde_json::from_str(&out).unwrap()
+}
+
+fn step_status(v: &serde_json::Value, name: &str) -> (String, Vec<String>) {
+    let steps = v["steps"].as_array().unwrap();
+    let step = steps.iter().find(|s| s["name"] == name).unwrap();
+    let status = step["status"].as_str().unwrap().to_string();
+    let detail = step
+        .get("detail")
+        .and_then(|d| d.as_array())
+        .map(|arr| {
+            arr.iter()
+                .map(|v| v.as_str().unwrap().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    (status, detail)
+}
+
+#[test]
+fn e2e_status_json_cmd_changed() {
+    let yaml = r#"
+steps:
+  a:
+    cmd: echo ok > "$OUT"
+    outputs:
+      OUT: out.txt
+"#;
+    let v = status_after_mutation(yaml, None, |_, y| y.replace("echo ok", "echo changed"));
+    let (status, detail) = step_status(&v, "a");
+    assert_eq!(status, "cmd_changed");
+    assert!(detail.is_empty(), "cmd_changed should have no detail");
+}
+
+#[test]
+fn e2e_status_json_outputs_missing() {
+    let yaml = r#"
+steps:
+  a:
+    cmd: echo ok > "$OUT"
+    outputs:
+      OUT: out.txt
+"#;
+    let v = status_after_mutation(yaml, None, |root, y| {
+        std::fs::remove_file(root.join("out.txt")).unwrap();
+        y.to_string()
+    });
+    let (status, detail) = step_status(&v, "a");
+    assert_eq!(status, "outputs_missing");
+    assert!(detail.contains(&"OUT".to_string()), "detail: {detail:?}");
+}
+
+#[test]
+fn e2e_status_json_outputs_changed() {
+    let yaml = r#"
+steps:
+  a:
+    cmd: echo ok > "$OUT"
+    outputs:
+      OUT: out.txt
+"#;
+    let v = status_after_mutation(yaml, None, |root, y| {
+        std::fs::write(root.join("out.txt"), "tampered\n").unwrap();
+        y.to_string()
+    });
+    let (status, detail) = step_status(&v, "a");
+    assert_eq!(status, "outputs_changed");
+    assert!(detail.contains(&"OUT".to_string()), "detail: {detail:?}");
+}
+
+#[test]
+fn e2e_status_json_inputs_changed() {
+    let yaml = r#"
+steps:
+  a:
+    cmd: |
+      mkdir -p out
+      cat "$SRC" > "$OUT"
+    inputs:
+      SRC: data.txt
+    outputs:
+      OUT: out/result.txt
+"#;
+    let setup = |root: &std::path::Path| {
+        write_file(root, "data.txt", "original\n");
+    };
+    let v = status_after_mutation(yaml, Some(&setup), |root, y| {
+        std::fs::write(root.join("data.txt"), "changed content\n").unwrap();
+        y.to_string()
+    });
+    let (status, _detail) = step_status(&v, "a");
+    assert_eq!(status, "inputs_changed");
+}
+
+#[test]
+fn e2e_status_json_inputs_missing() {
+    let yaml = r#"
+steps:
+  a:
+    cmd: |
+      mkdir -p out
+      cat "$SRC" > "$OUT"
+    inputs:
+      SRC: data.txt
+    outputs:
+      OUT: out/result.txt
+"#;
+    let setup = |root: &std::path::Path| {
+        write_file(root, "data.txt", "original\n");
+    };
+    let v = status_after_mutation(yaml, Some(&setup), |root, y| {
+        std::fs::remove_file(root.join("data.txt")).unwrap();
+        y.to_string()
+    });
+    let (status, detail) = step_status(&v, "a");
+    assert_eq!(status, "inputs_missing");
+    assert!(detail.contains(&"SRC".to_string()), "detail: {detail:?}");
+}
+
+#[test]
+fn e2e_status_json_frozen() {
+    let td = TempDir::new().unwrap();
+    let root = td.path();
+    let yaml = r#"
+steps:
+  a:
+    cmd: echo ok > "$OUT"
+    outputs:
+      OUT: out.txt
+    frozen: true
+"#;
+    write_file(root, "rvc.yaml", yaml);
+    let (ok, out) = run_rvc(root, &["status", "--json"]);
+    assert!(ok, "status failed:\n{out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let (status, detail) = step_status(&v, "a");
+    assert_eq!(status, "frozen");
+    assert!(detail.is_empty());
+}
+
+#[test]
+fn e2e_status_json_always_run() {
+    let td = TempDir::new().unwrap();
+    let root = td.path();
+    let yaml = r#"
+steps:
+  a:
+    cmd: echo ok > "$OUT"
+    outputs:
+      OUT: out.txt
+    always_changed: true
+"#;
+    write_file(root, "rvc.yaml", yaml);
+    let (ok, out) = run_rvc(root, &["status", "--json"]);
+    assert!(ok, "status failed:\n{out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let (status, detail) = step_status(&v, "a");
+    assert_eq!(status, "always_run");
+    assert!(detail.is_empty());
+}
+
+#[test]
+fn e2e_status_json_metrics_missing() {
+    let yaml = r#"
+steps:
+  a:
+    cmd: |
+      echo '{"acc": 0.9}' > "$M"
+      echo ok > "$OUT"
+    outputs:
+      OUT: out.txt
+    metrics:
+      M: metrics.json
+"#;
+    let v = status_after_mutation(yaml, None, |root, y| {
+        std::fs::remove_file(root.join("metrics.json")).unwrap();
+        y.to_string()
+    });
+    let (status, detail) = step_status(&v, "a");
+    assert_eq!(status, "metrics_missing");
+    assert!(detail.contains(&"M".to_string()), "detail: {detail:?}");
+}
+
+#[test]
+fn e2e_status_json_deps_changed() {
+    let td = TempDir::new().unwrap();
+    let root = td.path();
+
+    let yaml = r#"
+steps:
+  a:
+    cmd: echo ok > "$OUT"
+    deps:
+      - helper.sh
+    outputs:
+      OUT: out.txt
+"#;
+    write_file(root, "helper.sh", "#!/bin/sh\necho helper");
+    write_file(root, "rvc.yaml", yaml);
+    let (ok, out) = run_rvc(root, &["run"]);
+    assert!(ok, "run failed:\n{out}");
+
+    std::fs::write(root.join("helper.sh"), "#!/bin/sh\necho changed").unwrap();
+
+    let (ok, out) = run_rvc(root, &["status", "--json"]);
+    assert!(ok, "status failed:\n{out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let (status, _) = step_status(&v, "a");
+    assert_eq!(status, "deps_changed");
+}
+
+#[test]
+fn e2e_status_json_deps_missing() {
+    let td = TempDir::new().unwrap();
+    let root = td.path();
+
+    let yaml = r#"
+steps:
+  a:
+    cmd: echo ok > "$OUT"
+    deps:
+      - helper.sh
+    outputs:
+      OUT: out.txt
+"#;
+    write_file(root, "helper.sh", "#!/bin/sh\necho helper");
+    write_file(root, "rvc.yaml", yaml);
+    let (ok, out) = run_rvc(root, &["run"]);
+    assert!(ok, "run failed:\n{out}");
+
+    std::fs::remove_file(root.join("helper.sh")).unwrap();
+
+    let (ok, out) = run_rvc(root, &["status", "--json"]);
+    assert!(ok, "status failed:\n{out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let (status, _) = step_status(&v, "a");
+    assert_eq!(status, "deps_missing");
+}
+
+#[test]
+fn e2e_status_json_metrics_changed() {
+    let yaml = r#"
+steps:
+  a:
+    cmd: |
+      echo '{"acc": 0.9}' > "$M"
+      echo ok > "$OUT"
+    outputs:
+      OUT: out.txt
+    metrics:
+      M: metrics.json
+"#;
+    let v = status_after_mutation(yaml, None, |root, y| {
+        std::fs::write(root.join("metrics.json"), r#"{"acc": 0.5}"#).unwrap();
+        y.to_string()
+    });
+    let (status, detail) = step_status(&v, "a");
+    assert_eq!(status, "metrics_changed");
+    assert!(detail.contains(&"M".to_string()), "detail: {detail:?}");
+}

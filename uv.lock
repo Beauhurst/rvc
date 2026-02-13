@@ -4,5 +4,5 @@ requires-python = ">=3.8"
 
 [[package]]
 name = "rvc"
-version = "2026.2.0"
+version = "2026.2.0.dev0"
 source = { editable = "." }

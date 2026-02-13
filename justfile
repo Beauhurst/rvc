@@ -7,15 +7,26 @@ default: check test
 check:
     cargo clippy --all-targets -- -D warnings
 
-# Run tests
+# Run tests with coverage summary
 [group('ci')]
 test:
-    cargo test
+    cargo llvm-cov --summary-only
+
+# Annotated coverage for a source file (e.g. just coverage-report executor)
+# Runs tests once, then shows line-by-line coverage for matching file(s).
+[group('ci')]
+coverage-report:
+    cargo llvm-cov --text --output-dir target/llvm-cov
 
 # Install the binary into the local venv for development
 [group('build')]
 dev:
     maturin develop --release
+
+# Run rvc via the local venv (rebuilds if needed)
+[group('build')]
+run *ARGS: dev
+    .venv/bin/rvc {{ ARGS }}
 
 # Build Python wheel (includes the Rust binary) via maturin
 [group('build')]

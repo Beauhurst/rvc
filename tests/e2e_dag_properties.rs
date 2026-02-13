@@ -25,7 +25,8 @@
 //! 17. Working directory (wdir)
 //! 18. Content-addressed skipping
 //! 19. Execution scheduling (parallel, sequential, no-parallel)
-//! 20. DAG rendering (plain, mermaid, direction flags, status styles)
+//! 20. DAG rendering (plain, mermaid, direction flags, status styles,
+//!     frozen/always_changed shapes, fallback class styles)
 //! 21. Caching behaviour (persist, stale artifact removal)
 
 mod common;
@@ -1442,10 +1443,10 @@ steps:
 }
 
 #[test]
-fn dag_always_changed_upstream_blocks_downstream_dependency_check() {
-    // Documents current behaviour: an always_changed step as an upstream
-    // dependency blocks downstream because check_status always returns
-    // AlwaysRun (needs_run() == true).
+fn dag_always_changed_upstream_does_not_block_downstream() {
+    // An always_changed step re-runs every time, but after execution its
+    // outputs and lock entry are current. Downstream steps must not be
+    // blocked by the AlwaysRun status.
     let td = TempDir::new().unwrap();
     let root = td.path();
 
@@ -1471,14 +1472,15 @@ steps:
     write_file(root, "rvc.yaml", yaml);
 
     let (ok, out) = run_rvc(root, &["run"]);
-    assert!(
-        !ok,
-        "run should fail because always_changed dependency blocks downstream:\n{out}"
-    );
-    assert!(
-        out.contains("not up to date"),
-        "expected dependency-not-up-to-date error:\n{out}"
-    );
+    assert!(ok, "run should succeed with always_changed upstream:\n{out}");
+
+    // Both outputs should exist
+    assert!(root.join("out/a.txt").exists(), "a.txt missing");
+    assert!(root.join("out/b.txt").exists(), "b.txt missing");
+
+    // Second run: a re-runs (always_changed), b may skip if content unchanged
+    let (ok, out) = run_rvc(root, &["run"]);
+    assert!(ok, "second run should also succeed:\n{out}");
 }
 
 // ============================================================================
@@ -1929,6 +1931,28 @@ steps:
 
     assert!(!root.join("out/o.txt").exists(), "dry run should not create outputs");
     assert!(!root.join("rvc.lock").exists(), "dry run should not create lock");
+}
+
+#[test]
+fn dag_verbose_shows_command_and_env() {
+    let td = TempDir::new().unwrap();
+    let root = td.path();
+
+    let yaml = r#"
+steps:
+  s:
+    cmd: echo ok > "$O"
+    outputs:
+      O: out.txt
+"#;
+    write_file(root, "rvc.yaml", yaml);
+
+    let (ok, out) = run_rvc(root, &["run", "--verbose"]);
+    assert!(ok, "run failed:\n{out}");
+    assert!(out.contains("Command:"), "verbose should show command:\n{out}");
+    assert!(out.contains("Working dir:"), "verbose should show wdir:\n{out}");
+    assert!(out.contains("Environment:"), "verbose should show env:\n{out}");
+    assert!(out.contains("O="), "verbose should show output env var:\n{out}");
 }
 
 // ============================================================================
@@ -2535,8 +2559,137 @@ steps:
     assert!(out.contains("flowchart LR"), "direction should be LR:\n{out}");
 }
 
+#[test]
+fn dag_mermaid_frozen_step_has_hexagon_and_style() {
+    let td = TempDir::new().unwrap();
+    let root = td.path();
+
+    let yaml = r#"
+steps:
+  prep:
+    cmd: echo prep
+    outputs:
+      PREP: out/prep.txt
+
+  fixed:
+    cmd: echo fixed
+    inputs:
+      PREP_IN: out/prep.txt
+    outputs:
+      FIXED: out/fixed.txt
+    frozen: true
+"#;
+    write_file(root, "rvc.yaml", yaml);
+
+    // Default (mermaid with status) — frozen step should still appear
+    let (ok, out) = run_rvc(root, &["dag"]);
+    assert!(ok, "dag failed:\n{out}");
+    // The node label should include the snowflake emoji
+    assert!(out.contains("❄"), "expected frozen snowflake in mermaid:\n{out}");
+    // The node should use hexagon shape delimiters
+    assert!(
+        out.contains("{{") && out.contains("}}"),
+        "expected hexagon shape for frozen step:\n{out}"
+    );
+}
+
+#[test]
+fn dag_mermaid_always_changed_step_has_circle_and_style() {
+    let td = TempDir::new().unwrap();
+    let root = td.path();
+
+    let yaml = r#"
+steps:
+  fetch:
+    cmd: echo fetch
+    outputs:
+      FETCHED: out/fetched.txt
+    always_changed: true
+
+  process:
+    cmd: echo process
+    inputs:
+      F: out/fetched.txt
+    outputs:
+      P: out/processed.txt
+"#;
+    write_file(root, "rvc.yaml", yaml);
+
+    let (ok, out) = run_rvc(root, &["dag"]);
+    assert!(ok, "dag failed:\n{out}");
+    // The node label should include the loop emoji
+    assert!(out.contains("↻"), "expected always_changed loop marker:\n{out}");
+    // The node should use circle shape delimiters
+    assert!(
+        out.contains("((") && out.contains("))"),
+        "expected circle shape for always_changed step:\n{out}"
+    );
+}
+
 // ============================================================================
-// 13. Caching behaviour (persist, stale artifact removal)
+// 13. Hash algorithm variants
+// ============================================================================
+
+#[test]
+fn dag_sha256_algorithm_works() {
+    let td = TempDir::new().unwrap();
+    let root = td.path();
+
+    let yaml = r#"
+settings:
+  algorithm: sha256
+
+steps:
+  a:
+    cmd: echo ok > "$OUT"
+    outputs:
+      OUT: out.txt
+"#;
+    write_file(root, "rvc.yaml", yaml);
+
+    let (ok, out) = run_rvc(root, &["run"]);
+    assert!(ok, "run with sha256 failed:\n{out}");
+    assert!(root.join("out.txt").exists());
+
+    // Lock should record sha256 algorithm
+    let lock = fs::read_to_string(root.join("rvc.lock")).unwrap();
+    assert!(lock.contains("sha256"), "lock should record sha256:\n{lock}");
+
+    // Second run should be up to date
+    let (ok, out) = run_rvc(root, &["run"]);
+    assert!(ok, "second run failed:\n{out}");
+    assert!(
+        out.contains("up to date") || !out.contains("Running"),
+        "should be up to date on second run:\n{out}"
+    );
+}
+
+#[test]
+fn dag_blake2b_algorithm_works() {
+    let td = TempDir::new().unwrap();
+    let root = td.path();
+
+    let yaml = r#"
+settings:
+  algorithm: blake2b
+
+steps:
+  a:
+    cmd: echo ok > "$OUT"
+    outputs:
+      OUT: out.txt
+"#;
+    write_file(root, "rvc.yaml", yaml);
+
+    let (ok, out) = run_rvc(root, &["run"]);
+    assert!(ok, "run with blake2b failed:\n{out}");
+
+    let lock = fs::read_to_string(root.join("rvc.lock")).unwrap();
+    assert!(lock.contains("blake2b"), "lock should record blake2b:\n{lock}");
+}
+
+// ============================================================================
+// 14. Caching behaviour (persist, stale artifact removal)
 // ============================================================================
 
 #[test]

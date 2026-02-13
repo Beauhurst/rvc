@@ -290,3 +290,171 @@ pub struct Histogram {
 /// Common timestamp field names to look for in JSON/YAML.
 pub const TIMESTAMP_KEYS: &[&str] = &["timestamp", "time", "datetime", "date"];
 pub const TIMESTAMP_KEYS_EXACT: &[&str] = &["ts", "t"];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_point(i: usize) -> TimeseriesPoint {
+        let mut values = IndexMap::new();
+        values.insert("v".to_string(), MetricValue::Int(i as i64));
+        TimeseriesPoint {
+            timestamp: format!("t{i}"),
+            values,
+        }
+    }
+
+    fn make_ts(n: usize) -> Timeseries {
+        Timeseries {
+            points: (0..n).map(make_point).collect(),
+        }
+    }
+
+    #[test]
+    fn summary_empty() {
+        let ts = make_ts(0);
+        assert!(ts.summary(5).is_empty());
+    }
+
+    #[test]
+    fn summary_fewer_than_n_returns_all() {
+        let ts = make_ts(3);
+        let s = ts.summary(10);
+        // All 3 points should be present (no gaps)
+        let real_points: Vec<usize> = s.iter().filter(|(_, p)| p.is_some()).map(|(i, _)| *i).collect();
+        assert_eq!(real_points, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn summary_equal_to_n_returns_all() {
+        let ts = make_ts(5);
+        let s = ts.summary(5);
+        let real_points: Vec<usize> = s.iter().filter(|(_, p)| p.is_some()).map(|(i, _)| *i).collect();
+        assert_eq!(real_points, vec![0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn summary_samples_with_gaps() {
+        let ts = make_ts(100);
+        let s = ts.summary(10);
+        // Should have exactly 10 real points
+        let real_count = s.iter().filter(|(_, p)| p.is_some()).count();
+        assert_eq!(real_count, 10);
+        // Should include first and last indices
+        let indices: Vec<usize> = s.iter().filter(|(_, p)| p.is_some()).map(|(i, _)| *i).collect();
+        assert_eq!(*indices.first().unwrap(), 0);
+        assert_eq!(*indices.last().unwrap(), 99);
+    }
+
+    #[test]
+    fn summary_gap_markers_are_present() {
+        let ts = make_ts(100);
+        let s = ts.summary(5);
+        // There should be None entries marking gaps between non-consecutive points
+        let gap_count = s.iter().filter(|(_, p)| p.is_none()).count();
+        assert!(gap_count > 0, "expected gap markers in summary");
+    }
+
+    #[test]
+    fn summary_single_point() {
+        let ts = make_ts(1);
+        let s = ts.summary(5);
+        assert_eq!(s.len(), 1);
+        assert!(s[0].1.is_some());
+        assert_eq!(s[0].0, 0);
+    }
+
+    #[test]
+    fn all_returns_every_point() {
+        let ts = make_ts(5);
+        let a = ts.all();
+        assert_eq!(a.len(), 5);
+        for (i, (idx, p)) in a.iter().enumerate() {
+            assert_eq!(*idx, i);
+            assert!(p.is_some());
+        }
+    }
+
+    #[test]
+    fn columns_from_first_point() {
+        let ts = make_ts(3);
+        assert_eq!(ts.columns(), vec!["v"]);
+    }
+
+    #[test]
+    fn columns_empty_series() {
+        let ts = make_ts(0);
+        assert!(ts.columns().is_empty());
+    }
+
+    // ========================================================================
+    // MetricValue
+    // ========================================================================
+
+    #[test]
+    fn metric_value_as_f64() {
+        assert_eq!(MetricValue::Int(42).as_f64(), Some(42.0));
+        assert_eq!(MetricValue::Float(3.14).as_f64(), Some(3.14));
+        assert_eq!(MetricValue::String("x".into()).as_f64(), None);
+    }
+
+    #[test]
+    fn metric_value_display() {
+        assert_eq!(MetricValue::Int(42).to_string(), "42");
+        assert_eq!(MetricValue::Float(3.14).to_string(), "3.140000");
+        assert_eq!(MetricValue::String("hi".into()).to_string(), "hi");
+    }
+
+    // ========================================================================
+    // MetricFormat::detect
+    // ========================================================================
+
+    #[test]
+    fn detect_ndjson() {
+        let input = r#"{"a": 1}
+{"b": 2}"#;
+        assert_eq!(MetricFormat::detect(input), MetricFormat::Ndjson);
+    }
+
+    #[test]
+    fn detect_single_json_object_not_ndjson() {
+        assert_eq!(MetricFormat::detect(r#"{"a": 1}"#), MetricFormat::Json);
+    }
+
+    #[test]
+    fn detect_json_array() {
+        assert_eq!(MetricFormat::detect("[1, 2, 3]"), MetricFormat::Json);
+    }
+
+    #[test]
+    fn detect_plain_text() {
+        assert_eq!(MetricFormat::detect("hello world"), MetricFormat::Text);
+    }
+
+    // ========================================================================
+    // BinLabel
+    // ========================================================================
+
+    #[test]
+    fn bin_label_display() {
+        assert_eq!(BinLabel::Single("low".into()).display(), "low");
+        assert_eq!(
+            BinLabel::Range {
+                start: "0".into(),
+                end: "10".into()
+            }
+            .display(),
+            "0..10"
+        );
+    }
+
+    #[test]
+    fn bin_label_is_range() {
+        assert!(!BinLabel::Single("x".into()).is_range());
+        assert!(BinLabel::Range {
+            start: "0".into(),
+            end: "1".into()
+        }
+        .is_range());
+    }
+}

@@ -34,6 +34,9 @@ This repo contains the RVC CLI for managing data pipeline steps, their dependenc
 - When adding tests, prioritize coverage of real-world workflows.
 - Tests live in `tests/` and must be self-contained: generate any data they need locally, never fetch from the network or depend on external services.
 - Tests must never open external UI apps (browser windows, GUI tools). Use environment guards (e.g. `RVC_NO_OPEN=1`) in test command helpers.
+- **Test this project's behaviour, not third-party library internals.** If a code path only fails when a well-maintained dependency (serde, git2, tokio, etc.) malfunctions, don't write a test for it — that's the library's job. Focus coverage effort on logic *we* control: pipeline semantics, staleness rules, metric diffing, output formatting.
+- **Test inputs and outputs, not implementation.** Assert what the CLI produces (exit code, stdout, files on disk) given a specific configuration and file state. Don't assert internal data structures, call counts, or execution order unless that order is part of the contract (e.g. topological execution). Tests should survive refactors that change *how* something works without changing *what* it does.
+- **Don't chase coverage of error-wrapping boilerplate.** Lines that only convert an IO error into `RvcError::FileRead { path, source }` aren't worth testing — they're a one-line mapping. Pursue coverage of decision logic and branches that affect user-visible behaviour.
 
 ### Test file organisation
 
@@ -41,20 +44,20 @@ Test files are organised by **behavioural domain**, not by CLI command. A test b
 
 Current file layout and ownership:
 
-| File | Domain | What goes here |
-|---|---|---|
-| `e2e_dag_properties.rs` | DAG structure and execution | Graph topology, staleness triggers, upstream propagation, content-addressed skipping, error handling & partial state, target filtering & scope, dry run, execution scheduling (parallel/sequential), DAG rendering, caching behaviour |
-| `e2e_cli_app.rs` | CLI flag handling | Argument validation, mutually-exclusive flag rejection, basic smoke tests that multiple commands work together |
-| `e2e_metrics.rs` | Metric parsing & display | Metric format detection, label filters, edge cases in metric rendering |
-| `e2e_metrics_formats.rs` | Metric output formats | Plain/JSON/YAML/markdown output for metrics and diffs |
-| `e2e_metrics_jsonschema.rs` | Metric schema validation | JSON/YAML output conforms to published schemas |
-| `e2e_hist_timeseries_formatting.rs` | Histogram & timeseries formatting | Summary views, resampling, diff formatting for these metric kinds |
-| `e2e_plots.rs` | Plot generation | Vega-Lite specs, HTML output, live mode, template structure |
-| `e2e_status_format.rs` | Status output formats | JSON/YAML/plain status rendering, pushed state, symbols |
-| `e2e_cache_status.rs` | Cache status reporting | Cache status JSON schema, selectors, manifest expansion, pushed state |
-| `e2e_cache_clean.rs` | Cache cleanup | Dry run, ref-aware retention, verbose output |
-| `e2e_remote.rs` | Remote push/pull | S3 interaction, etag handling, selectors, dry run |
-| `e2e_git_diff.rs` | Git ref diffing | Default targets, branch detection, nested config paths |
+| File                                | Domain                            | What goes here                                                                                                                                                                                                                        |
+| ----------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `e2e_dag_properties.rs`             | DAG structure and execution       | Graph topology, staleness triggers, upstream propagation, content-addressed skipping, error handling & partial state, target filtering & scope, dry run, execution scheduling (parallel/sequential), DAG rendering, caching behaviour |
+| `e2e_cli_app.rs`                    | CLI flag handling                 | Argument validation, mutually-exclusive flag rejection, basic smoke tests that multiple commands work together                                                                                                                        |
+| `e2e_metrics.rs`                    | Metric parsing & display          | Metric format detection, label filters, edge cases in metric rendering                                                                                                                                                                |
+| `e2e_metrics_formats.rs`            | Metric output formats             | Plain/JSON/YAML/markdown output for metrics and diffs                                                                                                                                                                                 |
+| `e2e_metrics_jsonschema.rs`         | Metric schema validation          | JSON/YAML output conforms to published schemas                                                                                                                                                                                        |
+| `e2e_hist_timeseries_formatting.rs` | Histogram & timeseries formatting | Summary views, resampling, diff formatting for these metric kinds                                                                                                                                                                     |
+| `e2e_plots.rs`                      | Plot generation                   | Vega-Lite specs, HTML output, live mode, template structure                                                                                                                                                                           |
+| `e2e_status_format.rs`              | Status output formats             | JSON/YAML/plain status rendering, pushed state, symbols                                                                                                                                                                               |
+| `e2e_cache_status.rs`               | Cache status reporting            | Cache status JSON schema, selectors, manifest expansion, pushed state                                                                                                                                                                 |
+| `e2e_cache_clean.rs`                | Cache cleanup                     | Dry run, ref-aware retention, verbose output                                                                                                                                                                                          |
+| `e2e_remote.rs`                     | Remote push/pull                  | S3 interaction, etag handling, selectors, dry run                                                                                                                                                                                     |
+| `e2e_git_diff.rs`                   | Git ref diffing                   | Default targets, branch detection, nested config paths                                                                                                                                                                                |
 
 Rules for placing and maintaining tests:
 
@@ -88,6 +91,9 @@ This is a Rust project distributed as a Python wheel via maturin. Use `just` rec
 - **`just`** (default) — run all CI checks: clippy + tests.
 - **`just check`** — run `cargo clippy --all-targets -- -D warnings`.
 - **`just test`** — run `cargo test`.
+- **`just coverage`** — run tests and print per-file line coverage summary.
+- **`just coverage-report`** — same but with the per-file table at the end.
+- **`just coverage-html`** — generate a browseable HTML report in `target/llvm-cov/html/`.
 - **`just build`** — build a distributable wheel in `dist/` via `maturin build --release`.
 
 Do **not** use bare `cargo build` for release artefacts — the wheel is the distribution mechanism. `cargo build` / `cargo clippy` / `cargo test` are fine for development iteration, but `just dev` is needed to make `uv run rvc` work.

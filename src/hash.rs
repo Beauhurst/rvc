@@ -15,19 +15,6 @@ pub enum HashAlgorithm {
     Blake2b,
 }
 
-impl std::str::FromStr for HashAlgorithm {
-    type Err = RvcError;
-
-    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
-        match s.to_lowercase().as_str() {
-            "md5" => Ok(HashAlgorithm::Md5),
-            "sha256" => Ok(HashAlgorithm::Sha256),
-            "blake2b" | "blake2" => Ok(HashAlgorithm::Blake2b),
-            _ => Err(RvcError::InvalidHashAlgorithm(s.to_string())),
-        }
-    }
-}
-
 impl HashAlgorithm {
 
     pub fn as_str(&self) -> &'static str {

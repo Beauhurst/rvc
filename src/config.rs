@@ -172,21 +172,6 @@ pub struct StepConfig {
 }
 
 impl StepConfig {
-    /// Get all input file paths
-    pub fn input_paths(&self) -> Vec<&str> {
-        self.inputs.values().map(|s| s.as_str()).collect()
-    }
-
-    /// Get all dependency file paths
-    pub fn dep_paths(&self) -> Vec<&str> {
-        self.deps.iter().map(|s| s.as_str()).collect()
-    }
-
-    /// Get all output file paths
-    pub fn output_paths(&self) -> Vec<&str> {
-        self.outputs.values().map(|o| o.path()).collect()
-    }
-
     /// Get environment variables for this step (inputs + outputs + params + metrics)
     pub fn env_vars(&self) -> IndexMap<String, String> {
         let mut env = IndexMap::new();
@@ -581,6 +566,28 @@ steps:
         assert_eq!(
             report.outputs["REPORT"].path(),
             "/project/output/report.txt"
+        );
+    }
+
+    #[test]
+    fn test_numeric_and_bool_vars() {
+        let yaml = r#"
+vars:
+  epochs: 20
+  learning_rate: 0.001
+  verbose: true
+
+steps:
+  train:
+    cmd: python train.py --epochs ${epochs} --lr ${learning_rate} --verbose ${verbose}
+    outputs:
+      MODEL: model.pkl
+"#;
+        let config = RvcConfig::from_str(yaml, "<test>").unwrap();
+        let train = &config.steps["train"];
+        assert_eq!(
+            train.cmd,
+            "python train.py --epochs 20 --lr 0.001 --verbose true"
         );
     }
 }

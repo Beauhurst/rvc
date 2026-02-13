@@ -32,9 +32,6 @@ pub enum RvcError {
     #[error("Command execution failed for step '{step}': {message}")]
     CommandFailed { step: String, message: String },
 
-    #[error("Invalid hash algorithm: {0}")]
-    InvalidHashAlgorithm(String),
-
     #[error("Missing dependency '{dep}' for step '{step}'")]
     MissingDependency { step: String, dep: String },
 

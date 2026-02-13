@@ -495,3 +495,499 @@ pub(crate) fn parse_value(s: &str) -> MetricValue {
     }
     MetricValue::String(s.to_string())
 }
+
+// ============================================================================
+// Tests
+// ============================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::metrics::types::{BinLabel, MetricContent, MetricFormat};
+
+    /// Helper: build a MetricContent from a string with auto-detected format.
+    fn mc(s: &str) -> MetricContent {
+        MetricContent::from_content(s.to_string())
+    }
+
+    /// Helper: build a MetricContent with an explicit format override.
+    fn mc_fmt(s: &str, fmt: MetricFormat) -> MetricContent {
+        MetricContent {
+            content: s.to_string(),
+            format: fmt,
+        }
+    }
+
+    // ========================================================================
+    // Format × structure matrix: JSON
+    // ========================================================================
+
+    #[test]
+    fn json_flat() {
+        let parsed = parse_metric(&mc(r#"{"accuracy": 0.95, "epochs": 10}"#)).unwrap();
+        match parsed {
+            ParsedMetric::Flat(f) => {
+                assert_eq!(f.get("accuracy"), Some(&MetricValue::Float(0.95)));
+                assert_eq!(f.get("epochs"), Some(&MetricValue::Int(10)));
+            }
+            other => panic!("expected Flat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn json_timeseries() {
+        let input = r#"[
+            {"timestamp": "2024-01-01T00:00:00Z", "loss": 0.5},
+            {"timestamp": "2024-01-01T00:01:00Z", "loss": 0.3}
+        ]"#;
+        let parsed = parse_metric(&mc(input)).unwrap();
+        match parsed {
+            ParsedMetric::Timeseries(ts) => {
+                assert_eq!(ts.points.len(), 2);
+                assert_eq!(ts.points[0].timestamp, "2024-01-01T00:00:00Z");
+                assert_eq!(
+                    ts.points[0].values.get("loss"),
+                    Some(&MetricValue::Float(0.5))
+                );
+                assert_eq!(
+                    ts.points[1].values.get("loss"),
+                    Some(&MetricValue::Float(0.3))
+                );
+            }
+            other => panic!("expected Timeseries, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn json_histogram_single_bin() {
+        let input = r#"[
+            {"bin": "0..10", "count": 5},
+            {"bin": "10..20", "count": 12}
+        ]"#;
+        let parsed = parse_metric(&mc(input)).unwrap();
+        match parsed {
+            ParsedMetric::Histogram(h) => {
+                assert_eq!(h.bins.len(), 2);
+                assert!(matches!(&h.bins[0].label, BinLabel::Single(s) if s == "0..10"));
+                assert_eq!(
+                    h.bins[0].values.get("count"),
+                    Some(&MetricValue::Int(5))
+                );
+            }
+            other => panic!("expected Histogram, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn json_histogram_range_bins() {
+        let input = r#"[
+            {"bin_start": "0", "bin_end": "10", "count": 5},
+            {"bin_start": "10", "bin_end": "20", "count": 12}
+        ]"#;
+        let parsed = parse_metric(&mc(input)).unwrap();
+        match parsed {
+            ParsedMetric::Histogram(h) => {
+                assert_eq!(h.bins.len(), 2);
+                assert!(matches!(
+                    &h.bins[0].label,
+                    BinLabel::Range { start, end } if start == "0" && end == "10"
+                ));
+            }
+            other => panic!("expected Histogram, got {other:?}"),
+        }
+    }
+
+    // ========================================================================
+    // Format × structure matrix: NDJSON
+    // ========================================================================
+
+    #[test]
+    fn ndjson_timeseries() {
+        let input = r#"{"timestamp": "2024-01-01T00:00:00Z", "loss": 0.5}
+{"timestamp": "2024-01-01T00:01:00Z", "loss": 0.3}"#;
+        let parsed = parse_metric(&mc(input)).unwrap();
+        match parsed {
+            ParsedMetric::Timeseries(ts) => {
+                assert_eq!(ts.points.len(), 2);
+                assert_eq!(ts.points[1].timestamp, "2024-01-01T00:01:00Z");
+            }
+            other => panic!("expected Timeseries, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ndjson_histogram() {
+        let input = r#"{"bin": "low", "count": 3}
+{"bin": "mid", "count": 7}
+{"bin": "high", "count": 2}"#;
+        let parsed = parse_metric(&mc(input)).unwrap();
+        match parsed {
+            ParsedMetric::Histogram(h) => {
+                assert_eq!(h.bins.len(), 3);
+                assert!(matches!(&h.bins[1].label, BinLabel::Single(s) if s == "mid"));
+            }
+            other => panic!("expected Histogram, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ndjson_single_line_is_flat() {
+        // A single NDJSON line (detected as JSON, not NDJSON) → Flat
+        let input = r#"{"accuracy": 0.9}"#;
+        let parsed = parse_metric(&mc(input)).unwrap();
+        assert!(matches!(parsed, ParsedMetric::Flat(_)));
+    }
+
+    // ========================================================================
+    // Format × structure matrix: YAML
+    // ========================================================================
+
+    #[test]
+    fn yaml_flat() {
+        let input = "accuracy: 0.95\nloss: 0.05";
+        let parsed = parse_metric(&mc_fmt(input, MetricFormat::Yaml)).unwrap();
+        match parsed {
+            ParsedMetric::Flat(f) => {
+                assert_eq!(f.get("accuracy"), Some(&MetricValue::Float(0.95)));
+                assert_eq!(f.get("loss"), Some(&MetricValue::Float(0.05)));
+            }
+            other => panic!("expected Flat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn yaml_nested_flat() {
+        let input = "train:\n  loss: 0.1\nval:\n  loss: 0.2";
+        let parsed = parse_metric(&mc_fmt(input, MetricFormat::Yaml)).unwrap();
+        match parsed {
+            ParsedMetric::Flat(f) => {
+                assert_eq!(f.get("train.loss"), Some(&MetricValue::Float(0.1)));
+                assert_eq!(f.get("val.loss"), Some(&MetricValue::Float(0.2)));
+            }
+            other => panic!("expected Flat, got {other:?}"),
+        }
+    }
+
+    // ========================================================================
+    // Format × structure matrix: CSV
+    // ========================================================================
+
+    #[test]
+    fn csv_flat_two_column() {
+        let input = "metric,value\naccuracy,0.95\nloss,0.05";
+        let parsed = parse_metric(&mc(input)).unwrap();
+        match parsed {
+            ParsedMetric::Flat(f) => {
+                assert_eq!(f.get("accuracy"), Some(&MetricValue::Float(0.95)));
+                assert_eq!(f.get("loss"), Some(&MetricValue::Float(0.05)));
+            }
+            other => panic!("expected Flat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn csv_flat_multi_column() {
+        let input = "metric,min,max\naccuracy,0.90,0.95\nloss,0.01,0.05";
+        let parsed = parse_metric(&mc(input)).unwrap();
+        match parsed {
+            ParsedMetric::Flat(f) => {
+                assert_eq!(f.get("accuracy.min"), Some(&MetricValue::Float(0.90)));
+                assert_eq!(f.get("loss.max"), Some(&MetricValue::Float(0.05)));
+            }
+            other => panic!("expected Flat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn csv_timeseries_with_header() {
+        let input = "timestamp,loss,acc\n2024-01-01,0.5,0.7\n2024-01-02,0.3,0.85";
+        let parsed = parse_metric(&mc(input)).unwrap();
+        match parsed {
+            ParsedMetric::Timeseries(ts) => {
+                assert_eq!(ts.points.len(), 2);
+                assert_eq!(ts.points[0].timestamp, "2024-01-01");
+                assert_eq!(
+                    ts.points[0].values.get("loss"),
+                    Some(&MetricValue::Float(0.5))
+                );
+                assert_eq!(
+                    ts.points[1].values.get("acc"),
+                    Some(&MetricValue::Float(0.85))
+                );
+            }
+            other => panic!("expected Timeseries, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn csv_timeseries_headerless() {
+        // First column looks like a timestamp → headerless timeseries
+        let input = "2024-01-01T00:00:00Z,0.5\n2024-01-01T01:00:00Z,0.3";
+        let parsed = parse_metric(&mc(input)).unwrap();
+        match parsed {
+            ParsedMetric::Timeseries(ts) => {
+                assert_eq!(ts.points.len(), 2);
+                assert_eq!(ts.points[0].timestamp, "2024-01-01T00:00:00Z");
+                // Headerless CSV gets auto-generated column name "value"
+                assert_eq!(
+                    ts.points[0].values.get("value"),
+                    Some(&MetricValue::Float(0.5))
+                );
+            }
+            other => panic!("expected Timeseries, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn csv_histogram_single_bin() {
+        let input = "bin,count\nlow,5\nhigh,12";
+        let parsed = parse_metric(&mc(input)).unwrap();
+        match parsed {
+            ParsedMetric::Histogram(h) => {
+                assert_eq!(h.bins.len(), 2);
+                assert!(matches!(&h.bins[0].label, BinLabel::Single(s) if s == "low"));
+                assert_eq!(h.bins[0].values.get("count"), Some(&MetricValue::Int(5)));
+            }
+            other => panic!("expected Histogram, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn csv_histogram_range_bins() {
+        let input = "bin_start,bin_end,count\n0,10,5\n10,20,12";
+        let parsed = parse_metric(&mc(input)).unwrap();
+        match parsed {
+            ParsedMetric::Histogram(h) => {
+                assert_eq!(h.bins.len(), 2);
+                assert!(matches!(
+                    &h.bins[0].label,
+                    BinLabel::Range { start, end } if start == "0" && end == "10"
+                ));
+            }
+            other => panic!("expected Histogram, got {other:?}"),
+        }
+    }
+
+    // ========================================================================
+    // Value fidelity
+    // ========================================================================
+
+    #[test]
+    fn integer_stays_int() {
+        let parsed = parse_metric(&mc(r#"{"count": 42}"#)).unwrap();
+        match parsed {
+            ParsedMetric::Flat(f) => {
+                assert_eq!(f.get("count"), Some(&MetricValue::Int(42)));
+            }
+            other => panic!("expected Flat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn float_stays_float() {
+        let parsed = parse_metric(&mc(r#"{"score": 0.123456}"#)).unwrap();
+        match parsed {
+            ParsedMetric::Flat(f) => {
+                assert_eq!(f.get("score"), Some(&MetricValue::Float(0.123456)));
+            }
+            other => panic!("expected Flat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn string_stays_string() {
+        let parsed = parse_metric(&mc(r#"{"model": "resnet50"}"#)).unwrap();
+        match parsed {
+            ParsedMetric::Flat(f) => {
+                assert_eq!(
+                    f.get("model"),
+                    Some(&MetricValue::String("resnet50".to_string()))
+                );
+            }
+            other => panic!("expected Flat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn nested_json_flattens_with_dots() {
+        let parsed = parse_metric(&mc(r#"{"a": {"b": {"c": 1}}}"#)).unwrap();
+        match parsed {
+            ParsedMetric::Flat(f) => {
+                assert_eq!(f.get("a.b.c"), Some(&MetricValue::Int(1)));
+                // No intermediate keys
+                assert!(f.get("a").is_none());
+                assert!(f.get("a.b").is_none());
+            }
+            other => panic!("expected Flat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn array_flattens_to_length() {
+        let parsed = parse_metric(&mc(r#"{"items": [1, 2, 3]}"#)).unwrap();
+        match parsed {
+            ParsedMetric::Flat(f) => {
+                assert_eq!(f.get("items.length"), Some(&MetricValue::Int(3)));
+            }
+            other => panic!("expected Flat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn boolean_becomes_string() {
+        let parsed = parse_metric(&mc(r#"{"converged": true}"#)).unwrap();
+        match parsed {
+            ParsedMetric::Flat(f) => {
+                assert_eq!(
+                    f.get("converged"),
+                    Some(&MetricValue::String("true".to_string()))
+                );
+            }
+            other => panic!("expected Flat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn null_is_omitted() {
+        let parsed = parse_metric(&mc(r#"{"a": 1, "b": null}"#)).unwrap();
+        match parsed {
+            ParsedMetric::Flat(f) => {
+                assert_eq!(f.get("a"), Some(&MetricValue::Int(1)));
+                assert!(f.get("b").is_none());
+            }
+            other => panic!("expected Flat, got {other:?}"),
+        }
+    }
+
+    // ========================================================================
+    // Timestamp key detection
+    // ========================================================================
+
+    #[test]
+    fn timestamp_key_variants() {
+        for key in &["timestamp", "time", "datetime", "date", "ts", "t"] {
+            let input = format!(
+                r#"[{{"{key}": "2024-01-01T00:00:00Z", "v": 1}}, {{"{key}": "2024-01-02T00:00:00Z", "v": 2}}]"#
+            );
+            let parsed = parse_metric(&mc(&input));
+            assert!(
+                matches!(parsed, Some(ParsedMetric::Timeseries(_))),
+                "key '{key}' should trigger timeseries detection"
+            );
+        }
+    }
+
+    #[test]
+    fn non_timestamp_key_does_not_trigger_timeseries() {
+        // "timestep" should NOT be detected as a timestamp key
+        let input = r#"[{"timestep": 1, "loss": 0.5}, {"timestep": 2, "loss": 0.3}]"#;
+        let parsed = parse_metric(&mc(input)).unwrap();
+        // Should be interpreted as flat (single array → flattened) not timeseries
+        assert!(
+            !matches!(parsed, ParsedMetric::Timeseries(_)),
+            "timestep should not trigger timeseries"
+        );
+    }
+
+    // ========================================================================
+    // Flat coercion from structured types
+    // ========================================================================
+
+    #[test]
+    fn timeseries_to_flat_uses_last_point() {
+        let input = r#"[
+            {"timestamp": "2024-01-01T00:00:00Z", "loss": 0.5, "acc": 0.7},
+            {"timestamp": "2024-01-01T00:01:00Z", "loss": 0.3, "acc": 0.9}
+        ]"#;
+        let flat = parse_flat(&mc(input)).unwrap();
+        // Should use values from the last point
+        assert_eq!(flat.get("loss"), Some(&MetricValue::Float(0.3)));
+        assert_eq!(flat.get("acc"), Some(&MetricValue::Float(0.9)));
+        // Should include summary keys
+        assert_eq!(flat.get("_count"), Some(&MetricValue::Int(2)));
+        assert!(flat.get("_start").is_some());
+        assert!(flat.get("_end").is_some());
+    }
+
+    #[test]
+    fn histogram_to_flat_uses_bin_label_prefix() {
+        let input = r#"[
+            {"bin": "low", "count": 5, "pct": 0.25},
+            {"bin": "high", "count": 15, "pct": 0.75}
+        ]"#;
+        let flat = parse_flat(&mc(input)).unwrap();
+        assert_eq!(flat.get("low.count"), Some(&MetricValue::Int(5)));
+        assert_eq!(flat.get("high.pct"), Some(&MetricValue::Float(0.75)));
+    }
+
+    // ========================================================================
+    // Graceful failure
+    // ========================================================================
+
+    #[test]
+    fn empty_string_returns_none() {
+        assert!(parse_metric(&mc("")).is_none());
+    }
+
+    #[test]
+    fn malformed_json_returns_none() {
+        assert!(parse_metric(&mc("{not json")).is_none());
+    }
+
+    #[test]
+    fn csv_headers_only_returns_none() {
+        assert!(parse_metric(&mc("metric,value")).is_none());
+    }
+
+    #[test]
+    fn plain_text_returns_none() {
+        let data = mc_fmt("this is just plain text", MetricFormat::Text);
+        assert!(parse_metric(&data).is_none());
+    }
+
+    #[test]
+    fn empty_json_array_is_flat() {
+        // An empty array has no elements to detect structure from
+        let parsed = parse_metric(&mc("[]")).unwrap();
+        match parsed {
+            ParsedMetric::Flat(f) => {
+                assert_eq!(f.get("length"), Some(&MetricValue::Int(0)));
+            }
+            other => panic!("expected Flat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn empty_json_object_returns_flat() {
+        let parsed = parse_metric(&mc("{}")).unwrap();
+        match parsed {
+            ParsedMetric::Flat(f) => assert!(f.is_empty()),
+            other => panic!("expected Flat, got {other:?}"),
+        }
+    }
+
+    // ========================================================================
+    // parse_value utility
+    // ========================================================================
+
+    #[test]
+    fn parse_value_integer() {
+        assert_eq!(parse_value("42"), MetricValue::Int(42));
+        assert_eq!(parse_value("-7"), MetricValue::Int(-7));
+        assert_eq!(parse_value("0"), MetricValue::Int(0));
+    }
+
+    #[test]
+    fn parse_value_float() {
+        assert_eq!(parse_value("3.14"), MetricValue::Float(3.14));
+        assert_eq!(parse_value("-0.5"), MetricValue::Float(-0.5));
+    }
+
+    #[test]
+    fn parse_value_string() {
+        assert_eq!(
+            parse_value("hello"),
+            MetricValue::String("hello".to_string())
+        );
+    }
+}

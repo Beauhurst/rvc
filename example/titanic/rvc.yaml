@@ -27,6 +27,7 @@ vars:
 steps:
   download:
     cmd: curl -L -o $TITANIC https://csvbase.com/lyuehh/titanic
+    frozen: true
     outputs:
       TITANIC: ${paths.data.TITANIC}
 

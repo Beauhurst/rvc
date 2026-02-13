@@ -254,9 +254,15 @@ impl Executor {
             }
 
             let dep_status = dep_step.check_status(&self.lock, &self.base_dir, self.algorithm)?;
-            // Algorithm changes are global lock metadata and should not block dependency
-            // ordering inside a run where dependencies are already being executed.
-            if dep_status.needs_run() && !matches!(dep_status, StepStatus::AlgorithmChanged) {
+            // AlgorithmChanged: global lock metadata — should not block deps inside a run.
+            // AlwaysRun: the step just ran and its lock entry is current; the flag simply
+            // means "re-execute unconditionally", not "outputs are invalid".
+            if dep_status.needs_run()
+                && !matches!(
+                    dep_status,
+                    StepStatus::AlgorithmChanged | StepStatus::AlwaysRun
+                )
+            {
                 return Err(RvcError::DependencyNotUpToDate {
                     step: step.name.clone(),
                     dep: dep_name.to_string(),
@@ -365,10 +371,6 @@ impl Executor {
         }
 
         Ok(results)
-    }
-
-    pub fn get_lock(&self) -> &RvcLock {
-        &self.lock
     }
 
     pub fn into_lock(self) -> RvcLock {

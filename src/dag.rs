@@ -264,13 +264,6 @@ impl Dag {
         &self.steps
     }
 
-    pub fn get_dependents(&self, step_name: &str) -> Vec<&str> {
-        self.adjacency
-            .get(step_name)
-            .map(|deps| deps.iter().map(|s| s.as_str()).collect())
-            .unwrap_or_default()
-    }
-
     /// Returns true if the given path is NOT produced by any step's output
     /// (i.e., it's a source/input file).
     pub fn is_source_path(&self, path: &str) -> bool {
@@ -314,12 +307,6 @@ impl Dag {
             }
         }
         descendants
-    }
-
-    /// Generate a plain-text representation of the DAG using topological levels
-    /// and an explicit edge list.
-    pub fn to_plain(&self) -> String {
-        self.to_plain_internal(None)
     }
 
     /// Generate a plain DAG with per-step status markers.
@@ -674,5 +661,99 @@ mod tests {
         assert!(msg.contains("X"), "{msg}");
         assert!(msg.contains("inputs"), "{msg}");
         assert!(msg.contains("outputs"), "{msg}");
+    }
+
+    #[test]
+    fn test_mermaid_frozen_fallback_style() {
+        let mut steps = IndexMap::new();
+        steps.insert(
+            "frozen_step".to_string(),
+            StepConfig {
+                cmd: "echo frozen".to_string(),
+                wdir: None,
+                inputs: IndexMap::new(),
+                deps: vec![],
+                outputs: {
+                    let mut m = IndexMap::new();
+                    m.insert(
+                        "F".to_string(),
+                        OutputConfig::Short("out/f.txt".to_string()),
+                    );
+                    m
+                },
+                params: IndexMap::new(),
+                metrics: IndexMap::new(),
+                frozen: true,
+                always_changed: false,
+                sequential: false,
+            },
+        );
+
+        let config = RvcConfig {
+            settings: Default::default(),
+            vars: serde_yaml::Value::Null,
+            steps,
+            flat_vars: IndexMap::new(),
+        };
+
+        let dag = Dag::build(&config).unwrap();
+        let mermaid = dag.to_mermaid(Direction::TopDown);
+
+        assert!(mermaid.contains("❄"), "frozen label missing snowflake:\n{mermaid}");
+        assert!(
+            mermaid.contains("rvcFrozen"),
+            "frozen class style missing:\n{mermaid}"
+        );
+        assert!(
+            mermaid.contains("{{") && mermaid.contains("}}"),
+            "frozen node should be hexagon:\n{mermaid}"
+        );
+    }
+
+    #[test]
+    fn test_mermaid_always_changed_fallback_style() {
+        let mut steps = IndexMap::new();
+        steps.insert(
+            "always_step".to_string(),
+            StepConfig {
+                cmd: "echo always".to_string(),
+                wdir: None,
+                inputs: IndexMap::new(),
+                deps: vec![],
+                outputs: {
+                    let mut m = IndexMap::new();
+                    m.insert(
+                        "A".to_string(),
+                        OutputConfig::Short("out/a.txt".to_string()),
+                    );
+                    m
+                },
+                params: IndexMap::new(),
+                metrics: IndexMap::new(),
+                frozen: false,
+                always_changed: true,
+                sequential: false,
+            },
+        );
+
+        let config = RvcConfig {
+            settings: Default::default(),
+            vars: serde_yaml::Value::Null,
+            steps,
+            flat_vars: IndexMap::new(),
+        };
+
+        let dag = Dag::build(&config).unwrap();
+        let mermaid = dag.to_mermaid(Direction::TopDown);
+
+        assert!(mermaid.contains("↻"), "always_changed label missing loop marker:\n{mermaid}");
+        assert!(
+            mermaid.contains("rvcAlwaysChanged"),
+            "always_changed class style missing:\n{mermaid}"
+        );
+        assert!(
+            mermaid.contains("((") && mermaid.contains("))"),
+            "always_changed node should be circle:\n{mermaid}"
+        );
     }
 }
