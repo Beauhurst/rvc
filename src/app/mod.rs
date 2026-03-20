@@ -107,8 +107,12 @@ pub async fn run(cli: Cli) -> Result<()> {
                 )?;
             }
         },
-        Commands::Dag { plain, direction } => {
-            dag::run_dag(&cli.file, &base_dir, plain, direction.into())?;
+        Commands::Dag {
+            plain,
+            direction,
+            show_status,
+        } => {
+            dag::run_dag(&cli.file, &base_dir, plain, direction.into(), show_status)?;
         }
         Commands::Plots {
             steps,

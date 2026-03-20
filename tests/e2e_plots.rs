@@ -436,7 +436,7 @@ steps:
         "live JS should include a Mermaid DAG payload"
     );
     assert!(
-        js.contains("fill:#e8f5e9") || js.contains("fill:#ffebee"),
+        js.contains("fill:#e8f5e1") || js.contains("fill:#fde0ef") || js.contains("classDef"),
         "live Mermaid DAG should include status colour styles"
     );
 }

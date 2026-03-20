@@ -12,11 +12,6 @@ check:
 test:
     cargo llvm-cov --summary-only
 
-# Annotated coverage for a source file (e.g. just coverage-report executor)
-# Runs tests once, then shows line-by-line coverage for matching file(s).
-[group('ci')]
-coverage-report:
-    cargo llvm-cov --text --output-dir target/llvm-cov
 
 # Install the binary into the local venv for development
 [group('build')]

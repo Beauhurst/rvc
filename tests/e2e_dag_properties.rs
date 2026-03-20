@@ -2479,6 +2479,7 @@ steps:
 "#;
     write_file(root, "rvc.yaml", yaml);
 
+    // Without --show-status: no status markers
     let (ok, out) = run_rvc(root, &["dag", "--plain"]);
     assert!(ok, "dag --plain failed:\n{out}");
 
@@ -2487,11 +2488,16 @@ steps:
     assert!(out.contains("train"), "{out}");
     assert!(out.contains("eval"), "{out}");
     assert!(out.contains("report"), "{out}");
-    assert!(out.contains("○"), "expected circle status markers:\n{out}");
+    assert!(!out.contains("○") && !out.contains("⏺"), "no status markers without --show-status:\n{out}");
     assert!(out.contains("Edges"), "{out}");
     assert!(out.contains("prepare -> train"), "{out}");
     assert!(out.contains("train") && out.contains("-> eval"), "{out}");
     assert!(out.contains("train") && out.contains("-> report"), "{out}");
+
+    // With --show-status: status markers appear
+    let (ok, out) = run_rvc(root, &["dag", "--plain", "--show-status"]);
+    assert!(ok, "dag --plain --show-status failed:\n{out}");
+    assert!(out.contains("○"), "expected status markers with --show-status:\n{out}");
 }
 
 #[test]
@@ -2525,11 +2531,24 @@ steps:
     // Make train stale while prep stays up to date
     fs::write(root.join("out/model.txt"), "changed\n").unwrap();
 
+    // Without --show-status: no class styles
     let (ok, out) = run_rvc(root, &["dag"]);
     assert!(ok, "dag failed:\n{out}");
     assert!(
-        out.contains("fill:#e8f5e9") && out.contains("fill:#ffebee"),
-        "expected both green (up-to-date) and red (needs-run) styles:\n{out}"
+        !out.contains("classDef"),
+        "no class styles without --show-status:\n{out}"
+    );
+
+    // With --show-status: Dark2-palette status classes
+    let (ok, out) = run_rvc(root, &["dag", "--show-status"]);
+    assert!(ok, "dag --show-status failed:\n{out}");
+    assert!(
+        out.contains("rvcUpToDate") && out.contains("#66a61e"),
+        "expected green (Dark2) up-to-date style for prep:\n{out}"
+    );
+    assert!(
+        out.contains("rvcOutputsChanged") && out.contains("#e7298a"),
+        "expected pink (Dark2) outputs-changed style for train:\n{out}"
     );
 }
 
@@ -2560,7 +2579,7 @@ steps:
 }
 
 #[test]
-fn dag_mermaid_frozen_step_has_hexagon_and_style() {
+fn dag_mermaid_frozen_step_uses_teal_class() {
     let td = TempDir::new().unwrap();
     let root = td.path();
 
@@ -2581,20 +2600,22 @@ steps:
 "#;
     write_file(root, "rvc.yaml", yaml);
 
-    // Default (mermaid with status) — frozen step should still appear
-    let (ok, out) = run_rvc(root, &["dag"]);
+    // With --show-status, frozen step gets the teal Dark2 class
+    let (ok, out) = run_rvc(root, &["dag", "--show-status"]);
     assert!(ok, "dag failed:\n{out}");
-    // The node label should include the snowflake emoji
-    assert!(out.contains("❄"), "expected frozen snowflake in mermaid:\n{out}");
-    // The node should use hexagon shape delimiters
     assert!(
-        out.contains("{{") && out.contains("}}"),
-        "expected hexagon shape for frozen step:\n{out}"
+        out.contains("rvcFrozen") && out.contains("#1b9e77"),
+        "expected teal frozen class:\n{out}"
+    );
+    // All nodes use uniform rounded-rect shape (no hexagons)
+    assert!(
+        !out.contains("{{"),
+        "no hexagon shapes expected:\n{out}"
     );
 }
 
 #[test]
-fn dag_mermaid_always_changed_step_has_circle_and_style() {
+fn dag_mermaid_always_changed_step_uses_purple_class() {
     let td = TempDir::new().unwrap();
     let root = td.path();
 
@@ -2615,14 +2636,17 @@ steps:
 "#;
     write_file(root, "rvc.yaml", yaml);
 
-    let (ok, out) = run_rvc(root, &["dag"]);
+    // With --show-status, always_changed step gets the purple Dark2 class
+    let (ok, out) = run_rvc(root, &["dag", "--show-status"]);
     assert!(ok, "dag failed:\n{out}");
-    // The node label should include the loop emoji
-    assert!(out.contains("↻"), "expected always_changed loop marker:\n{out}");
-    // The node should use circle shape delimiters
     assert!(
-        out.contains("((") && out.contains("))"),
-        "expected circle shape for always_changed step:\n{out}"
+        out.contains("rvcAlwaysRun") && out.contains("#7570b3"),
+        "expected purple always-run class:\n{out}"
+    );
+    // All nodes use uniform rounded-rect shape (no circles)
+    assert!(
+        !out.contains("(("),
+        "no circle shapes expected:\n{out}"
     );
 }
 

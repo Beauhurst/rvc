@@ -74,6 +74,10 @@ pub enum Commands {
         /// Direction of the flowchart
         #[arg(long, value_enum, default_value = "top-down")]
         direction: DagDirection,
+
+        /// Colour nodes by pipeline status
+        #[arg(long)]
+        show_status: bool,
     },
 
     /// Generate Vega-Lite plots from metrics (diff vs HEAD by default)

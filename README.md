@@ -779,10 +779,10 @@ rvc dag --plain
 ```text
 DAG (topological levels)
 
-[0] ○ download
-[1] ○ analyze, ○ split
-[2] ○ train
-[3] ○ evaluate
+[0] download
+[1] analyze, split
+[2] train
+[3] evaluate
 
 Edges
 download -> analyze
@@ -817,15 +817,84 @@ flowchart TD
 Options:
 
 ```sh
-rvc dag                          # Mermaid flowchart output (default)
-rvc dag --plain                  # plain-text levels + edges for terminal viewing
-rvc dag --direction left-right   # Mermaid layout direction (also: bottom-up, right-left)
-rvc dag > pipeline.md            # write to file via shell redirection
+rvc dag                              # Mermaid flowchart (no status colouring)
+rvc dag --show-status                # Mermaid flowchart with status colouring
+rvc dag --plain                      # plain-text levels + edges
+rvc dag --plain --show-status        # plain-text with status markers
+rvc dag --direction left-right       # layout direction (also: bottom-up, right-left)
+rvc dag > pipeline.md                # write to file via shell redirection
 ```
 
-Frozen steps render as hexagons with ❄, always-changed steps as circles with ↻ in Mermaid output.
+### Status colouring
 
-In plain output, `⏺` means up to date (green), `○` means needs running (red), and `·` means unknown (yellow).
+By default `rvc dag` outputs the graph structure without computing or displaying step statuses. Pass `--show-status` to colour nodes by their current pipeline state.
+
+In **Mermaid** output, each node is coloured according to its status category. The palette matches the Dark2 scheme used in `rvc plots`, so colours are consistent across the DAG and chart views:
+
+| Category | Statuses | Colour | Stroke | Meaning |
+|---|---|---|---|---|
+| Up to date | `up_to_date` | green | `#66a61e` | Nothing to do |
+| Frozen | `frozen` | teal | `#1b9e77` | Frozen, will not run |
+| New step | `new_step` | gold | `#e6ab02` | Never been run |
+| Always run | `always_run` | purple | `#7570b3` | Marked `always_changed: true` |
+| Inputs changed | `cmd_changed`, `algorithm_changed`, `inputs_changed`, `inputs_missing`, `deps_changed`, `deps_missing`, `params_changed` | orange | `#d95f02` | Input-side invalidation (command, algorithm, inputs, deps, or params) |
+| Upstream changed | `upstream_changed` | grey | `#666666` | A dependency step is stale (propagated) |
+| Outputs changed | `outputs_changed`, `outputs_missing`, `metrics_changed`, `metrics_missing` | pink | `#e7298a` | Output-side invalidation |
+
+Changed and missing variants of the same kind (e.g. `inputs_changed` vs `inputs_missing`) share the same colour — the distinction is visible in `rvc status` output but is not important in a DAG overview.
+
+All nodes use the same rounded-rectangle shape. Borders are solid and uniform width.
+
+Mermaid with status (after changing `analyze.py` so `analyze` has stale deps and `train`/`evaluate` have stale upstream):
+
+```sh
+rvc dag --show-status
+```
+
+```mermaid
+flowchart TD
+    accTitle: Pipeline DAG
+    download[download]
+    analyze[analyze]
+    split[split]
+    train[train]
+    evaluate[evaluate]
+    download --> analyze
+    download --> split
+    split --> train
+    split --> evaluate
+    train --> evaluate
+    classDef rvcUpToDate fill:#e8f5e1,stroke:#66a61e,stroke-width:2px,color:#3d6b0f;
+    class download,split rvcUpToDate;
+    classDef rvcInputsChanged fill:#fde6d3,stroke:#d95f02,stroke-width:2px,color:#8a3d01;
+    class analyze rvcInputsChanged;
+    classDef rvcUpstream fill:#ececec,stroke:#666666,stroke-width:2px,color:#333333;
+    class train,evaluate rvcUpstream;
+```
+
+Plain with status:
+
+```sh
+rvc dag --plain --show-status
+```
+
+```text
+DAG (topological levels)
+
+[0] ⏺ download
+[1] ○ analyze, ⏺ split
+[2] ○ train
+[3] ○ evaluate
+
+Edges
+download -> analyze
+download -> split
+split    -> train
+split    -> evaluate
+train    -> evaluate
+```
+
+In **live mode** (`rvc run --live`) and **plots** (`rvc plots`), the DAG always includes status colouring — no flag needed.
 
 ---
 

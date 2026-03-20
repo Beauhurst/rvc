@@ -1,6 +1,6 @@
 use crate::config::RvcConfig;
 use crate::error::{Result, RvcError};
-use crate::mermaid::{Direction, Edge, FlowchartBuilder, Node, NodeShape};
+use crate::mermaid::{Direction, Edge, FlowchartBuilder, Node};
 use crate::step::{Step, StepStatus};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
@@ -309,6 +309,11 @@ impl Dag {
         descendants
     }
 
+    /// Generate a plain DAG without status markers.
+    pub fn to_plain(&self) -> String {
+        self.to_plain_internal(None)
+    }
+
     /// Generate a plain DAG with per-step status markers.
     ///
     /// - `⏺` means the step is up to date (or otherwise does not need running)
@@ -327,12 +332,16 @@ impl Dag {
             let mut names: Vec<String> = level
                 .iter()
                 .map(|s| {
-                    let marker = match statuses.and_then(|m| m.get(&s.name)) {
-                        Some(status) if status.needs_run() => "○",
-                        Some(_) => "⏺",
-                        None => "·",
-                    };
-                    format!("{} {}", marker, s.name)
+                    if let Some(status_map) = statuses {
+                        let marker = match status_map.get(&s.name) {
+                            Some(status) if status.needs_run() => "○",
+                            Some(_) => "⏺",
+                            None => "·",
+                        };
+                        format!("{} {}", marker, s.name)
+                    } else {
+                        s.name.clone()
+                    }
                 })
                 .collect();
             names.sort_unstable();
@@ -390,26 +399,10 @@ impl Dag {
             .direction(direction)
             .title("Pipeline DAG");
 
-        // Add nodes for each step with appropriate shapes
+        // All nodes use the same rounded-rect shape for a clean, uniform look.
         for step in &self.steps {
-            let shape = if step.config.frozen {
-                NodeShape::Hexagon
-            } else if step.config.always_changed {
-                NodeShape::Circle
-            } else {
-                NodeShape::RoundedRect
-            };
-
-            let label = if step.config.frozen {
-                format!("{} ❄", step.name)
-            } else if step.config.always_changed {
-                format!("{} ↻", step.name)
-            } else {
-                step.name.clone()
-            };
-
             let safe_id = safe_node_id(&step.name);
-            builder.add_node(Node::new(&safe_id, &label).with_shape(shape));
+            builder.add_node(Node::new(&safe_id, &step.name));
         }
 
         // Add edges for dependencies
@@ -424,58 +417,73 @@ impl Dag {
         }
 
         if let Some(statuses) = statuses {
-            let mut up_to_date_nodes: Vec<String> = Vec::new();
-            let mut needs_run_nodes: Vec<String> = Vec::new();
+            // Group nodes by status category for distinct visual styling.
+            // Changed/missing variants share the same category since the
+            // distinction is not visually important in the DAG overview.
+            //
+            // Colours use the Dark2 palette to match Vega-Lite plots:
+            //   teal #1b9e77, orange #d95f02, purple #7570b3, pink #e7298a,
+            //   green #66a61e, gold #e6ab02, brown #a6761d, grey #666666
+            let mut up_to_date: Vec<String> = Vec::new();
+            let mut frozen: Vec<String> = Vec::new();
+            let mut new_step: Vec<String> = Vec::new();
+            let mut always_run: Vec<String> = Vec::new();
+            let mut inputs_changed: Vec<String> = Vec::new(); // cmd, algorithm, inputs/deps/params
+            let mut upstream: Vec<String> = Vec::new();
+            let mut outputs_changed: Vec<String> = Vec::new(); // outputs/metrics
 
             for step in &self.steps {
                 let safe_id = safe_node_id(&step.name);
                 match statuses.get(&step.name) {
-                    Some(status) if status.needs_run() => needs_run_nodes.push(safe_id),
-                    Some(_) => up_to_date_nodes.push(safe_id),
+                    Some(StepStatus::UpToDate) => up_to_date.push(safe_id),
+                    Some(StepStatus::Frozen) => frozen.push(safe_id),
+                    Some(StepStatus::NewStep) => new_step.push(safe_id),
+                    Some(StepStatus::AlwaysRun) => always_run.push(safe_id),
+                    Some(
+                        StepStatus::CmdChanged
+                        | StepStatus::AlgorithmChanged
+                        | StepStatus::InputsChanged(_)
+                        | StepStatus::InputsMissing(_)
+                        | StepStatus::DepsChanged(_)
+                        | StepStatus::DepsMissing(_)
+                        | StepStatus::ParamsChanged(_),
+                    ) => inputs_changed.push(safe_id),
+                    Some(StepStatus::UpstreamChanged(_)) => upstream.push(safe_id),
+                    Some(
+                        StepStatus::OutputsChanged(_)
+                        | StepStatus::OutputsMissing(_)
+                        | StepStatus::MetricsChanged(_)
+                        | StepStatus::MetricsMissing(_),
+                    ) => outputs_changed.push(safe_id),
                     None => {}
                 }
             }
 
-            if !up_to_date_nodes.is_empty() {
-                builder.add_style(
-                    "classDef rvcUpToDate fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,color:#1b5e20;",
-                );
-                builder.add_style(format!("class {} rvcUpToDate;", up_to_date_nodes.join(",")));
-            }
-            if !needs_run_nodes.is_empty() {
-                builder.add_style(
-                    "classDef rvcNeedsRun fill:#ffebee,stroke:#c62828,stroke-width:2px,color:#b71c1c;",
-                );
-                builder.add_style(format!("class {} rvcNeedsRun;", needs_run_nodes.join(",")));
-            }
-        } else {
-            // Fallback styling when status data is not available.
-            let mut frozen_nodes: Vec<String> = Vec::new();
-            let mut always_changed_nodes: Vec<String> = Vec::new();
+            // Style definitions per category.
+            // Each uses a light tinted fill with the Dark2 colour as stroke.
+            // All borders are solid and uniform width.
+            let class_defs: &[(&str, &str, &[String])] = &[
+                // green (#66a61e) – up to date
+                ("rvcUpToDate", "fill:#e8f5e1,stroke:#66a61e,stroke-width:2px,color:#3d6b0f", &up_to_date),
+                // teal (#1b9e77) – frozen
+                ("rvcFrozen", "fill:#dff5ee,stroke:#1b9e77,stroke-width:2px,color:#126b50", &frozen),
+                // gold (#e6ab02) – new step, never been run
+                ("rvcNewStep", "fill:#fdf4d3,stroke:#e6ab02,stroke-width:2px,color:#8a6701", &new_step),
+                // purple (#7570b3) – always run
+                ("rvcAlwaysRun", "fill:#eae9f5,stroke:#7570b3,stroke-width:2px,color:#4a4680", &always_run),
+                // orange (#d95f02) – input-side invalidation (cmd, algorithm, inputs, deps, params)
+                ("rvcInputsChanged", "fill:#fde6d3,stroke:#d95f02,stroke-width:2px,color:#8a3d01", &inputs_changed),
+                // grey (#666666) – upstream step changed (propagated staleness)
+                ("rvcUpstream", "fill:#ececec,stroke:#666666,stroke-width:2px,color:#333333", &upstream),
+                // pink (#e7298a) – output-side invalidation (outputs, metrics)
+                ("rvcOutputsChanged", "fill:#fce0ef,stroke:#e7298a,stroke-width:2px,color:#9c1a5e", &outputs_changed),
+            ];
 
-            for step in &self.steps {
-                let safe_id = safe_node_id(&step.name);
-                if step.config.frozen {
-                    frozen_nodes.push(safe_id);
-                } else if step.config.always_changed {
-                    always_changed_nodes.push(safe_id);
+            for (cls, style, nodes) in class_defs {
+                if !nodes.is_empty() {
+                    builder.add_style(format!("classDef {cls} {style};"));
+                    builder.add_style(format!("class {} {cls};", nodes.join(",")));
                 }
-            }
-
-            if !frozen_nodes.is_empty() {
-                builder.add_style(
-                    "classDef rvcFrozen fill:#e0f7fa,stroke:#00acc1,stroke-width:2px,color:#004d40;",
-                );
-                builder.add_style(format!("class {} rvcFrozen;", frozen_nodes.join(",")));
-            }
-            if !always_changed_nodes.is_empty() {
-                builder.add_style(
-                    "classDef rvcAlwaysChanged fill:#fff3e0,stroke:#ff9800,stroke-width:2px,color:#e65100,stroke-dasharray:5 3;",
-                );
-                builder.add_style(format!(
-                    "class {} rvcAlwaysChanged;",
-                    always_changed_nodes.join(",")
-                ));
             }
         }
 
@@ -664,96 +672,62 @@ mod tests {
     }
 
     #[test]
-    fn test_mermaid_frozen_fallback_style() {
-        let mut steps = IndexMap::new();
-        steps.insert(
-            "frozen_step".to_string(),
-            StepConfig {
-                cmd: "echo frozen".to_string(),
-                wdir: None,
-                inputs: IndexMap::new(),
-                deps: vec![],
-                outputs: {
-                    let mut m = IndexMap::new();
-                    m.insert(
-                        "F".to_string(),
-                        OutputConfig::Short("out/f.txt".to_string()),
-                    );
-                    m
-                },
-                params: IndexMap::new(),
-                metrics: IndexMap::new(),
-                frozen: true,
-                always_changed: false,
-                sequential: false,
-            },
-        );
-
-        let config = RvcConfig {
-            settings: Default::default(),
-            vars: serde_yaml::Value::Null,
-            steps,
-            flat_vars: IndexMap::new(),
-        };
-
+    fn test_mermaid_no_status_has_no_styles() {
+        let config = create_test_config();
         let dag = Dag::build(&config).unwrap();
         let mermaid = dag.to_mermaid(Direction::TopDown);
 
-        assert!(mermaid.contains("❄"), "frozen label missing snowflake:\n{mermaid}");
+        // Without status data, no classDef lines should appear.
         assert!(
-            mermaid.contains("rvcFrozen"),
-            "frozen class style missing:\n{mermaid}"
+            !mermaid.contains("classDef"),
+            "no-status mermaid should have no class styles:\n{mermaid}"
         );
+        // All nodes use plain rounded-rect (no hexagon/circle markers).
         assert!(
-            mermaid.contains("{{") && mermaid.contains("}}"),
-            "frozen node should be hexagon:\n{mermaid}"
+            !mermaid.contains("((") && !mermaid.contains("{{"),
+            "all nodes should be plain rounded rects:\n{mermaid}"
         );
     }
 
     #[test]
-    fn test_mermaid_always_changed_fallback_style() {
-        let mut steps = IndexMap::new();
-        steps.insert(
-            "always_step".to_string(),
-            StepConfig {
-                cmd: "echo always".to_string(),
-                wdir: None,
-                inputs: IndexMap::new(),
-                deps: vec![],
-                outputs: {
-                    let mut m = IndexMap::new();
-                    m.insert(
-                        "A".to_string(),
-                        OutputConfig::Short("out/a.txt".to_string()),
-                    );
-                    m
-                },
-                params: IndexMap::new(),
-                metrics: IndexMap::new(),
-                frozen: false,
-                always_changed: true,
-                sequential: false,
-            },
-        );
-
-        let config = RvcConfig {
-            settings: Default::default(),
-            vars: serde_yaml::Value::Null,
-            steps,
-            flat_vars: IndexMap::new(),
-        };
-
+    fn test_mermaid_status_frozen_class() {
+        let config = create_test_config();
         let dag = Dag::build(&config).unwrap();
-        let mermaid = dag.to_mermaid(Direction::TopDown);
 
-        assert!(mermaid.contains("↻"), "always_changed label missing loop marker:\n{mermaid}");
+        let mut statuses = HashMap::new();
+        statuses.insert("prepare".to_string(), StepStatus::Frozen);
+        statuses.insert("train".to_string(), StepStatus::UpToDate);
+        statuses.insert("evaluate".to_string(), StepStatus::UpToDate);
+
+        let mermaid = dag.to_mermaid_with_status(Direction::TopDown, &statuses);
         assert!(
-            mermaid.contains("rvcAlwaysChanged"),
-            "always_changed class style missing:\n{mermaid}"
+            mermaid.contains("rvcFrozen"),
+            "frozen class missing:\n{mermaid}"
         );
         assert!(
-            mermaid.contains("((") && mermaid.contains("))"),
-            "always_changed node should be circle:\n{mermaid}"
+            mermaid.contains("#1b9e77"),
+            "frozen should use teal Dark2 colour:\n{mermaid}"
+        );
+    }
+
+    #[test]
+    fn test_mermaid_status_always_run_class() {
+        let config = create_test_config();
+        let dag = Dag::build(&config).unwrap();
+
+        let mut statuses = HashMap::new();
+        statuses.insert("prepare".to_string(), StepStatus::AlwaysRun);
+        statuses.insert("train".to_string(), StepStatus::UpToDate);
+        statuses.insert("evaluate".to_string(), StepStatus::UpToDate);
+
+        let mermaid = dag.to_mermaid_with_status(Direction::TopDown, &statuses);
+        assert!(
+            mermaid.contains("rvcAlwaysRun"),
+            "always-run class missing:\n{mermaid}"
+        );
+        assert!(
+            mermaid.contains("#7570b3"),
+            "always-run should use purple Dark2 colour:\n{mermaid}"
         );
     }
 }

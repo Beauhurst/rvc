@@ -921,7 +921,8 @@ pub fn render_html(
 
     let dag_html = match mermaid_dag {
         Some(code) => format!(
-            r#"<div class="mb-8"><h2 class="font-light text-xl text-gray-500 mt-7 mb-3">Pipeline DAG</h2><div class="bg-white rounded-lg p-5 mb-4 shadow-sm overflow-hidden"><div class="flex justify-center"><pre id="dag-mermaid" class="mermaid inline-block">{code}</pre></div></div></div>"#
+            r##"<div class="mb-8"><h2 class="font-light text-xl text-gray-500 mt-7 mb-3">Pipeline DAG</h2><div class="bg-white rounded-lg p-5 mb-4 shadow-sm overflow-hidden"><div class="flex justify-center"><pre id="dag-mermaid" class="mermaid inline-block">{code}</pre></div><div class="flex flex-wrap justify-center gap-x-4 gap-y-1 mt-4 text-xs text-gray-500">{}</div></div></div>"##,
+            dag_legend_html()
         ),
         None => String::new(),
     };
@@ -959,4 +960,31 @@ pub fn render_data_js(
         status_js,
         dag_js
     )
+}
+
+/// Build inline HTML for the DAG status colour legend.
+///
+/// Each entry is a small coloured dot followed by the category label,
+/// using the same Dark2-derived palette as the Mermaid node styles.
+fn dag_legend_html() -> String {
+    let items: &[(&str, &str, &str)] = &[
+        // (stroke colour, fill colour, label)
+        ("#66a61e", "#e8f5e1", "Up to date"),
+        ("#1b9e77", "#dff5ee", "Frozen"),
+        ("#e6ab02", "#fdf4d3", "New step"),
+        ("#7570b3", "#eae9f5", "Always run"),
+        ("#d95f02", "#fde6d3", "Inputs changed"),
+        ("#666666", "#ececec", "Upstream changed"),
+        ("#e7298a", "#fce0ef", "Outputs changed"),
+    ];
+
+    items
+        .iter()
+        .map(|(stroke, fill, label)| {
+            format!(
+                r#"<span class="inline-flex items-center gap-1"><span style="display:inline-block;width:10px;height:10px;border-radius:3px;border:2px solid {stroke};background:{fill}"></span>{label}</span>"#
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("")
 }
